@@ -581,6 +581,8 @@ del widget. Su código está en
 
 - Publicar protas en el repositorio de paquetes de Omarchy
   (`omarchy pkg add protas`).
+- Delegar tareas a agentes de IA (Claude Code, Codex…) a través de un
+  servidor MCP. Es un borrador por definir: [docs/agentes.md](docs/agentes.md).
 
 ## Licencia
 
