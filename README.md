@@ -486,7 +486,25 @@ Para volver atrás, cierra `protas` y reemplaza la base por la copia.
 ### Revisar la instalación
 
 `protas version` dice qué versión de `protas` está instalada y qué versión
-de esquema entiende. No abre la base.
+de esquema entiende. No abre la base. En una terminal lo muestra como una
+tarjeta, con el logo al lado de la versión, el esquema, dónde está la base y
+si el panel de Omarchy está instalado:
+
+```
+████████████████████
+██                ██   protas 0.2.0
+██  ██  ████████  ██   ────────────
+██                ██   schema    5
+██  ██  ████████  ██   database  ~/.local/share/protas/protas.db
+██                ██   panel     installed
+██  ██  ████      ██   github.com/ingermanr/protas
+██                ██
+████████████████████
+```
+
+En un script o una tubería imprime solo `protas 0.2.0 (schema 5)`. El logo
+sale en el turquesa del proyecto, salvo con `NO_COLOR` o en una terminal
+`dumb`.
 
 `protas doctor` revisa la base sin crearla, migrarla ni escribirla:
 

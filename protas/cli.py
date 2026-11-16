@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 from typing import Optional
 
-from . import rules, text
+from . import card, rules, text
 from . import __version__, db
 from .db import MigrationError
 from .store import Store, Task, Workspace, check_date, describe_event, today
@@ -144,7 +144,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="markdown: plain files; obsidian: notes with properties and wikilinks",
     )
 
-    sub.add_parser("version", help="print the version of protas and of its schema")
+    sub.add_parser("version", help="print the version of protas and of its schema (a card with the logo in a terminal)")
     sub.add_parser("doctor", help="check the database without changing it")
 
     omarchy = sub.add_parser("omarchy", help="manage the Omarchy bar panel")
@@ -838,6 +838,37 @@ COMMANDS = {
 }
 
 
+def cmd_version(args: argparse.Namespace) -> int:
+    """Print the version; in a terminal, as a card with the logo.
+
+    Outside a terminal it stays one line, for scripts. Neither form opens
+    the database: the card only names where it lives.
+    """
+    if not sys.stdout.isatty():
+        print(f"protas {__version__} (schema {db.SCHEMA_VERSION})")
+        return 0
+
+    from . import omarchy
+
+    path = Path(args.db).expanduser() if args.db else db.default_db_path()
+    home = str(Path.home())
+    shown = str(path)
+    if shown.startswith(home + "/"):
+        shown = "~" + shown[len(home):]
+    panel = "installed" if (omarchy.plugins_dir() / omarchy.PLUGIN_ID).is_dir() else "not installed"
+    title = f"protas {__version__}"
+    facts = [
+        title,
+        "─" * len(title),
+        f"schema    {db.SCHEMA_VERSION}",
+        f"database  {shown}",
+        f"panel     {panel}",
+        "github.com/ingermanr/protas",
+    ]
+    sys.stdout.write(card.render(facts, card.use_color()))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -845,8 +876,7 @@ def main(argv: list[str] | None = None) -> int:
     # These two answer without opening the database: they must work on
     # one that cannot be opened and must never create or change it.
     if args.command == "version":
-        print(f"protas {__version__} (schema {db.SCHEMA_VERSION})")
-        return 0
+        return cmd_version(args)
     if args.command == "doctor":
         return cmd_doctor(args)
     # The panel is installed around protas, not in it: no database needed.
