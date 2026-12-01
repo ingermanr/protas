@@ -1111,6 +1111,15 @@ class Store:
                 "UPDATE tasks SET priority = ?, estimate = ? WHERE id = ?",
                 (row["priority"], row["estimate"], cursor.lastrowid),
             )
+        if self.has_delegation() and (row["agent_state"] or row["result"] or row["dir"]):
+            # The delegation travels with the entry. A claimed one goes back
+            # to pending: the agent that took it may not come back, and
+            # another must be able to take it.
+            state = "pending" if row["agent_state"] == "claimed" else row["agent_state"]
+            self.conn.execute(
+                "UPDATE tasks SET agent = ?, agent_state = ?, result = ?, dir = ? WHERE id = ?",
+                (row["agent"], state, row["result"], row["dir"], cursor.lastrowid),
+            )
         self.conn.execute(
             "INSERT OR IGNORE INTO carries (origin_id, workspace_id, created_at) "
             "VALUES (?, ?, ?)",

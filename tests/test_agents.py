@@ -128,6 +128,75 @@ class StoreDelegationTest(unittest.TestCase):
         self.assertEqual(self.store.agents_used(), ["claude", "codex"])
 
 
+class CarryDelegationTest(unittest.TestCase):
+    """Delegated entries travel to the next day like any other."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.store = Store(path=self.root / "protas.db")
+        self.addCleanup(self.store.close)
+        self.day = self.store.ensure_day("2026-12-01")
+
+    def carried(self):
+        self.store.rollover("2026-12-02")
+        return self.store.tasks_of(self.store.ensure_day("2026-12-02").id)
+
+    def delegated(self, text, state=None, result=None):
+        task = self.store.add_task(text, self.day.id, agent="claude", dir=str(self.root))
+        if state in ("claimed", "done"):
+            self.store.claim_task(task.id)
+        if state == "done":
+            self.store.complete_task(task.id, result)
+        if state == "review":
+            self.store.flag_for_review(task.id, result)
+        return task
+
+    def test_the_agent_directory_and_result_travel_with_the_task(self):
+        self.delegated("Terminada por el agente", "done", "Ver PR #4")
+
+        [task] = self.carried()
+
+        self.assertEqual(task.agent, "claude")
+        self.assertEqual(task.dir, str(self.root.resolve()))
+        self.assertEqual(task.result, "Ver PR #4")
+
+    def test_each_state_travels_and_a_claimed_one_goes_back_to_pending(self):
+        self.delegated("Pendiente")
+        self.delegated("Tomada", "claimed")
+        self.delegated("Sin confirmar", "done", "Hecho")
+        self.delegated("En revisión", "review", "Falta una clave")
+
+        states = {task.text: task.agent_state for task in self.carried()}
+
+        self.assertEqual(
+            states,
+            {
+                "Pendiente": "pending",
+                "Tomada": "pending",
+                "Sin confirmar": "done",
+                "En revisión": "review",
+            },
+        )
+
+    def test_a_task_the_person_confirmed_does_not_travel(self):
+        task = self.delegated("Confirmada", "done", "Hecho")
+        self.store.set_done(task.id, True)
+
+        self.assertEqual(self.carried(), [])
+
+    def test_a_task_without_delegation_travels_without_it(self):
+        self.store.add_task("Mía", self.day.id)
+
+        [task] = self.carried()
+
+        self.assertIsNone(task.agent)
+        self.assertIsNone(task.agent_state)
+        self.assertIsNone(task.result)
+        self.assertIsNone(task.dir)
+
+
 class CliDelegationTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
