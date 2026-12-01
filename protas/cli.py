@@ -15,7 +15,7 @@ from typing import Optional
 from . import card, rules, text
 from . import __version__, db
 from .db import MigrationError
-from .store import Store, Task, Workspace, check_date, describe_event, today
+from .store import Store, Task, Workspace, check_date, check_workdir, describe_event, today
 from .models import format_estimate, parse_estimate, parse_priority
 
 
@@ -43,6 +43,14 @@ def build_parser() -> argparse.ArgumentParser:
     listing.add_argument("--project", type=int, default=None)
     listing.add_argument("--all", action="store_true", help="include finished entries")
     listing.add_argument("--json", action="store_true", help="machine readable output")
+    listing.add_argument(
+        "--agent",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="NAME",
+        help="only the entries delegated to an agent (to NAME when given)",
+    )
 
     add = sub.add_parser("add", help="add a task")
     add.add_argument("text")
@@ -66,8 +74,12 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="30m|1h|1h30",
         help="how long the task is expected to take",
     )
+    add.add_argument("--agent", default=None, metavar="NAME", help="delegate the task to an AI agent")
+    add.add_argument("--dir", default=None, metavar="PATH", help="where the agent works on the task")
 
-    details = sub.add_parser("set", help="set the priority or the estimate of an entry")
+    details = sub.add_parser(
+        "set", help="set the priority, the estimate, the agent or the directory of an entry"
+    )
     details.add_argument("id", type=int)
     details.add_argument(
         "--priority",
@@ -80,6 +92,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=argparse.SUPPRESS,
         metavar="30m|1h|1h30|NINGUNA",
         help="new estimate in minutes; 'ninguna' clears it",
+    )
+    details.add_argument(
+        "--agent",
+        default=argparse.SUPPRESS,
+        metavar="NAME",
+        help="delegate the entry to an AI agent; '' takes the delegation away",
+    )
+    details.add_argument(
+        "--dir",
+        default=argparse.SUPPRESS,
+        metavar="PATH",
+        help="where the agent works on the entry; '' clears it",
     )
 
     done = sub.add_parser("done", help="mark an entry as completed")
@@ -95,6 +119,12 @@ def build_parser() -> argparse.ArgumentParser:
     note.add_argument("text", nargs="?")
     note.add_argument("--date", default=None, help="day as YYYY-MM-DD (default: today)")
     note.add_argument("--project", type=int, default=None)
+
+    workdir = sub.add_parser(
+        "dir", help="read or set the directory the agents use for the tasks of a project"
+    )
+    workdir.add_argument("path", nargs="?", help="new directory; '' clears it")
+    workdir.add_argument("--project", type=int, default=None, help="the project")
 
     roll = sub.add_parser("roll", help="carry pending work into a day")
     roll.add_argument("--to", default=None, help="day as YYYY-MM-DD (default: today)")
@@ -317,6 +347,17 @@ def cmd_show(store: Store, args) -> int:
     return 0
 
 
+def _for_agent(nodes, agent: str | None):
+    """Keep the entries delegated to ``agent``; "" keeps every delegated one."""
+    if agent is None:
+        yield from nodes
+        return
+    wanted = agent.strip().casefold()
+    for node, depth in nodes:
+        if node.agent and (not wanted or node.agent.casefold() == wanted):
+            yield node, depth
+
+
 def cmd_list(store: Store, args) -> int:
     if args.json:
         workspace = _read_workspace(store, args)
@@ -326,7 +367,7 @@ def cmd_list(store: Store, args) -> int:
         date_str = workspace.date if workspace else (args.date or today())
         print(
             json.dumps(
-                list_payload(store, workspace, date_str, tasks),
+                list_payload(store, workspace, date_str, tasks, agent=args.agent),
                 ensure_ascii=False,
                 indent=2,
             )
@@ -334,7 +375,8 @@ def cmd_list(store: Store, args) -> int:
         return 0
 
     workspace = _workspace_for(store, args)
-    for node, depth in walk(store.tasks_of(workspace.id, include_done=args.all)):
+    nodes = walk(store.tasks_of(workspace.id, include_done=args.all))
+    for node, depth in _for_agent(nodes, args.agent):
         marker = "[x]" if store.is_done(node) else "[ ]"
         line = f"{node.id} {marker} {'  ' * depth}{store.title_of(node)}"
         if node.details:
@@ -365,6 +407,7 @@ def list_payload(
     workspace: Optional[Workspace],
     date_str: str,
     tasks: list[Task],
+    agent: str | None = None,
 ) -> dict:
     """The workspace as data: what the day holds, ready for other tools.
 
@@ -373,7 +416,7 @@ def list_payload(
     query.
     """
     entries = []
-    for node, depth in walk(tasks):
+    for node, depth in _for_agent(walk(tasks), agent):
         entries.append(
             {
                 "id": node.id,
@@ -386,6 +429,10 @@ def list_payload(
                 "position": node.position,
                 "priority": node.priority,
                 "estimate_minutes": node.estimate,
+                "agent": node.agent,
+                "agent_state": node.agent_state,
+                "result": node.result,
+                "dir": store.effective_dir(node),
                 "progress": (
                     store.project_state(node.project_id) if node.is_mention else None
                 ),
@@ -434,6 +481,8 @@ def cmd_add(store: Store, args) -> int:
         parent_id=args.parent,
         priority=priority,
         estimate=estimate,
+        agent=args.agent,
+        dir=args.dir,
     )
     print(task.id)
     return 0
@@ -445,10 +494,35 @@ def cmd_set(store: Store, args) -> int:
         changes["priority"] = parse_priority(args.priority)
     if hasattr(args, "estimate"):
         changes["estimate"] = parse_estimate(args.estimate)
-    if not changes:
-        raise ValueError("set necesita --priority, --estimate o los dos")
-    task = store.set_details(args.id, **changes)
+    agent = getattr(args, "agent", None)
+    workdir = getattr(args, "dir", None)
+    if not changes and agent is None and workdir is None:
+        raise ValueError("set necesita --priority, --estimate, --agent o --dir")
+    if store.task(args.id) is None:
+        raise ValueError(f"task {args.id} does not exist")
+    # Check everything before writing anything: a refused value leaves the
+    # entry as it was.
+    if workdir is not None:
+        check_workdir(workdir)
+    task = store.set_details(args.id, **changes) if changes else store.task(args.id)
+    if agent is not None:
+        task = store.set_agent(args.id, agent)
+    if workdir is not None:
+        task = store.set_dir(args.id, workdir)
     print(task.id)
+    return 0
+
+
+def cmd_dir(store: Store, args) -> int:
+    if not args.project:
+        raise ValueError("dir necesita --project con el número del proyecto")
+    project = store.workspace(args.project)
+    if project is None or not project.is_project:
+        raise ValueError(f"project {args.project} does not exist")
+    if args.path is None:
+        print(project.dir or "")
+        return 0
+    store.set_project_dir(project.id, args.path)
     return 0
 
 
@@ -826,6 +900,7 @@ COMMANDS = {
     "undone": cmd_undone,
     "rm": cmd_rm,
     "note": cmd_note,
+    "dir": cmd_dir,
     "roll": cmd_roll,
     "promote": cmd_promote,
     "mention": cmd_mention,

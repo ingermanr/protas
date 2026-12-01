@@ -103,6 +103,8 @@ class Workspace:
     date: Optional[str]
     note: str
     parent_id: Optional[int]
+    # Where the agents work on the tasks of a project (version 6).
+    dir: Optional[str] = None
 
     @property
     def is_day(self) -> bool:
@@ -111,6 +113,16 @@ class Workspace:
     @property
     def is_project(self) -> bool:
         return self.kind == "project"
+
+
+# How each delegation state reads. Pending says nothing beyond the agent;
+# "done" is the agent's word and waits for the person to confirm it.
+AGENT_STATE_LABELS = {
+    "pending": "",
+    "claimed": "tomada",
+    "done": "hecha sin confirmar",
+    "review": "requiere revisión",
+}
 
 
 @dataclass
@@ -129,6 +141,12 @@ class Task:
     priority: Optional[int] = None
     estimate: Optional[int] = None
     done_at: Optional[str] = None
+    # Delegation to an AI agent (version 6): who, how far it got, what it
+    # left, and where it works when the task says so itself.
+    agent: Optional[str] = None
+    agent_state: Optional[str] = None
+    result: Optional[str] = None
+    dir: Optional[str] = None
     children: list["Task"] = field(default_factory=list)
 
     @property
@@ -146,7 +164,18 @@ class Task:
         estimate = format_estimate(self.estimate)
         if estimate:
             parts.append(estimate)
+        delegation = self.delegation
+        if delegation:
+            parts.append(delegation)
         return ", ".join(parts)
+
+    @property
+    def delegation(self) -> str:
+        """The agent and, past pending, its state: "@claude tomada"."""
+        if not self.agent:
+            return ""
+        label = AGENT_STATE_LABELS.get(self.agent_state or "", "")
+        return f"@{self.agent} {label}" if label else f"@{self.agent}"
 
 
 @dataclass

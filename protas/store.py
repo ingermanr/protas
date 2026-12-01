@@ -74,6 +74,30 @@ def _check_estimate(value: int | None) -> int | None:
     raise ValueError("una estimación tiene que ser un número de minutos mayor que cero")
 
 
+def _check_agent(value: str | None) -> str | None:
+    """The stored form of an agent: free text, trimmed; empty means none."""
+    if value is None:
+        return None
+    value = value.strip()
+    return value or None
+
+
+def check_workdir(value: str | None) -> str | None:
+    """The stored form of a working directory: absolute and existing.
+
+    An empty value means none. The root is refused: an agent working there
+    can touch anything on the machine.
+    """
+    if value is None or not value.strip():
+        return None
+    path = Path(value.strip()).expanduser().resolve()
+    if path == Path(path.anchor):
+        raise ValueError("el directorio de un agente no puede ser la raíz del sistema")
+    if not path.is_dir():
+        raise ValueError(f"{path} no es un directorio")
+    return str(path)
+
+
 class Store:
     """All persistence for workspaces, tasks and projects."""
 
@@ -91,6 +115,7 @@ class Store:
         self.conn = conn if conn is not None else connect(path, notify=notify)
         self.fts_enabled = fts5_available()
         self._details: bool | None = None
+        self._delegation: bool | None = None
 
     def has_details(self) -> bool:
         """True when this database carries priority and estimate.
@@ -106,6 +131,19 @@ class Store:
             self._details = {"priority", "estimate"} <= columns
         return self._details
 
+    def has_delegation(self) -> bool:
+        """True when this database carries the agent columns (version 6)."""
+        if self._delegation is None:
+            columns = {
+                row[1] for row in self.conn.execute("PRAGMA table_info(tasks)").fetchall()
+            }
+            self._delegation = {"agent", "agent_state", "result", "dir"} <= columns
+        return self._delegation
+
+    def _need_delegation(self) -> None:
+        if not self.has_delegation():
+            raise ValueError("esta base de datos no guarda la delegación a agentes")
+
     # ------------------------------------------------------------------
     # workspaces
     # ------------------------------------------------------------------
@@ -117,6 +155,7 @@ class Store:
             date=row["date"],
             note=row["note"],
             parent_id=row["parent_id"],
+            dir=row["dir"] if "dir" in row.keys() else None,
         )
 
     def ensure_day(self, date_str: str) -> Workspace:
@@ -252,6 +291,10 @@ class Store:
             priority=row["priority"] if "priority" in keys else None,
             estimate=row["estimate"] if "estimate" in keys else None,
             done_at=row["done_at"],
+            agent=row["agent"] if "agent" in keys else None,
+            agent_state=row["agent_state"] if "agent_state" in keys else None,
+            result=row["result"] if "result" in keys else None,
+            dir=row["dir"] if "dir" in keys else None,
         )
 
     def add_task(
@@ -262,6 +305,8 @@ class Store:
         day_id: int | None = None,
         priority: int | None = None,
         estimate: int | None = None,
+        agent: str | None = None,
+        dir: str | None = None,
     ) -> Task:
         """Create a task inside a workspace.
 
@@ -276,6 +321,10 @@ class Store:
         estimate = _check_estimate(estimate)
         if (priority is not None or estimate is not None) and not self.has_details():
             raise ValueError("esta base de datos no guarda prioridad ni estimación")
+        agent = _check_agent(agent)
+        dir = check_workdir(dir)
+        if agent is not None or dir is not None:
+            self._need_delegation()
         workspace = self.workspace(workspace_id)
         if workspace is None:
             raise ValueError(f"workspace {workspace_id} does not exist")
@@ -296,6 +345,8 @@ class Store:
                     day_id=day_id if day_id is not None else workspace_id,
                     priority=priority,
                     estimate=estimate,
+                    agent=agent,
+                    dir=dir,
                 )
 
         position = self._next_position(workspace_id, parent_id)
@@ -311,6 +362,11 @@ class Store:
             self.conn.execute(
                 "UPDATE tasks SET priority = ?, estimate = ? WHERE id = ?",
                 (priority, estimate, new_id),
+            )
+        if agent is not None or dir is not None:
+            self.conn.execute(
+                "UPDATE tasks SET agent = ?, agent_state = ?, dir = ? WHERE id = ?",
+                (agent, "pending" if agent else None, dir, new_id),
             )
         if workspace.is_project:
             # New work reopens a project that was completed while empty.
@@ -369,6 +425,111 @@ class Store:
 
         params.append(task_id)
         self.conn.execute(f"UPDATE tasks SET {', '.join(changes)} WHERE id = ?", params)
+        self.conn.commit()
+        return self.task(task_id)
+
+    # ------------------------------------------------------------------
+    # delegation to AI agents
+    # ------------------------------------------------------------------
+    def _delegated(self, task_id: int) -> Task:
+        task = self.task(task_id)
+        if task is None:
+            raise ValueError(f"task {task_id} does not exist")
+        self._need_delegation()
+        return task
+
+    def set_agent(self, task_id: int, agent: str | None) -> Task:
+        """Delegate an entry to an agent, leaving it pending for it.
+
+        An empty agent takes the delegation away; the result the agent left,
+        if any, stays on the entry.
+        """
+        self._delegated(task_id)
+        agent = _check_agent(agent)
+        self.conn.execute(
+            "UPDATE tasks SET agent = ?, agent_state = ? WHERE id = ?",
+            (agent, "pending" if agent else None, task_id),
+        )
+        self.conn.commit()
+        return self.task(task_id)
+
+    def set_dir(self, task_id: int, path: str | None) -> Task:
+        """Set where an agent works on this entry; empty clears it."""
+        self._delegated(task_id)
+        self.conn.execute("UPDATE tasks SET dir = ? WHERE id = ?", (check_workdir(path), task_id))
+        self.conn.commit()
+        return self.task(task_id)
+
+    def set_project_dir(self, project_id: int, path: str | None) -> Workspace:
+        """Set the directory the tasks of a project inherit; empty clears it."""
+        project = self.workspace(project_id)
+        if project is None or not project.is_project:
+            raise ValueError(f"project {project_id} does not exist")
+        self._need_delegation()
+        self.conn.execute(
+            "UPDATE workspaces SET dir = ? WHERE id = ?", (check_workdir(path), project_id)
+        )
+        self.conn.commit()
+        return self.workspace(project_id)
+
+    def effective_dir(self, task: Task) -> str | None:
+        """Where an agent works on an entry.
+
+        The entry's own directory wins; otherwise the nearest project that
+        holds it (or that a mention points at) gives its own. With neither
+        there is no directory.
+        """
+        if task.dir:
+            return task.dir
+        start = task.project_id if task.is_mention else task.workspace_id
+        workspace = self.workspace(start)
+        while workspace is not None and workspace.is_project:
+            if workspace.dir:
+                return workspace.dir
+            workspace = self.workspace(workspace.parent_id) if workspace.parent_id else None
+        return None
+
+    def agents_used(self) -> list[str]:
+        """Every agent some entry was delegated to, for suggestions."""
+        if not self.has_delegation():
+            return []
+        rows = self.conn.execute(
+            "SELECT DISTINCT agent FROM tasks WHERE agent IS NOT NULL ORDER BY agent"
+        ).fetchall()
+        return [row[0] for row in rows]
+
+    def claim_task(self, task_id: int) -> Task:
+        """An agent says it is working on the entry. Only a pending one."""
+        task = self._delegated(task_id)
+        if task.agent_state is None:
+            raise ValueError(f"la tarea {task_id} no está delegada a un agente")
+        cursor = self.conn.execute(
+            "UPDATE tasks SET agent_state = 'claimed' WHERE id = ? AND agent_state = 'pending'",
+            (task_id,),
+        )
+        self.conn.commit()
+        if cursor.rowcount == 0:
+            raise ValueError(f"la tarea {task_id} ya fue tomada o terminada")
+        return self.task(task_id)
+
+    def complete_task(self, task_id: int, result: str) -> Task:
+        """The agent finished: its result waits for the person to confirm it."""
+        return self._agent_outcome(task_id, "done", result)
+
+    def flag_for_review(self, task_id: int, reason: str) -> Task:
+        """The agent could not finish or needs a decision from the person."""
+        return self._agent_outcome(task_id, "review", reason)
+
+    def _agent_outcome(self, task_id: int, state: str, text: str) -> Task:
+        task = self._delegated(task_id)
+        if task.agent_state is None:
+            raise ValueError(f"la tarea {task_id} no está delegada a un agente")
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("el agente tiene que dejar un texto")
+        self.conn.execute(
+            "UPDATE tasks SET agent_state = ?, result = ? WHERE id = ?", (state, text, task_id)
+        )
         self.conn.commit()
         return self.task(task_id)
 
