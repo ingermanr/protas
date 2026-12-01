@@ -1,8 +1,7 @@
 # Tareas para agentes de IA
 
-> **Borrador, sin implementar.** Este documento recoge la idea y una propuesta
-> de diseño. Antes de implementarlo hay que cerrar las
-> [definiciones abiertas](#definiciones-abiertas).
+> **Diseño cerrado, sin implementar.** Las definiciones que estaban abiertas
+> se cerraron el 2026-12-01 y están en [Decisiones](#decisiones).
 
 ## Problema y objetivo
 
@@ -40,28 +39,36 @@ hace con sus propios permisos, y el resultado vuelve a protas.
 Una tarea puede tener, además de lo que ya tiene:
 
 - **Destinatario (`agent`)**: un texto libre, como `claude`, `codex` o
-  `cualquiera`. No es una lista cerrada de proveedores.
+  `cualquiera`. No es una lista cerrada de proveedores. Para evitar errores
+  de tipeo, la TUI sugiere los agentes que ya se usaron.
 - **Estado de delegación**:
 
   ```
-  pendiente → tomada → hecha
+  pendiente → tomada → hecha sin confirmar → (la persona la completa)
                     ↘ requiere revisión
   ```
 
   - `pendiente`: marcada para un agente, nadie la ha tomado.
   - `tomada`: un agente dijo que la está haciendo.
-  - `hecha`: el agente terminó y dejó un resultado.
+  - `hecha sin confirmar`: el agente terminó y dejó un resultado. **No cuenta
+    como completada** (ni en la barra, ni en el porcentaje, ni en las
+    estadísticas) hasta que la persona la marca como hecha, con la acción de
+    siempre.
   - `requiere revisión`: el agente no pudo terminar o necesita una decisión
     de la persona.
-- **Resultado**: el texto que deja el agente (qué hizo, qué cambió, enlaces).
+- **Resultado**: el texto que deja el agente (qué hizo, qué cambió, enlaces),
+  en un campo propio de la tarea. La nota del día sigue siendo solo de la
+  persona.
 - **Directorio de trabajo** (opcional): dónde debe trabajar el agente. Se
-  definiría por tarea, por proyecto o uno global (ver definiciones abiertas).
+  define por tarea; si la tarea no lo tiene, hereda el del proyecto; si
+  ninguno lo tiene, la tarea queda sin directorio y el agente trabaja donde
+  la persona lo abrió.
   **No es la raíz de la máquina (`/`):** ahí el agente puede tocar cualquier
   cosa del sistema, y un error o una instrucción maliciosa no tienen límite.
   Un directorio concreto acota el daño posible y le da al agente el contexto
   correcto.
 
-En la base serían columnas opcionales en `tasks`, igual que `priority` y
+En la base serían columnas opcionales en `tasks` (y `dir` en `projects`), igual que `priority` y
 `estimate` en la versión 5 del esquema (`protas/db.py`), con una migración a
 la versión 6. Las migraciones existentes ya guardan una copia antes de
 cambiar nada.
@@ -138,25 +145,27 @@ protas.
    marca en la TUI. Ya es útil sola con `protas list --agent --json`.
 2. **Servidor MCP.** `protas mcp` con las herramientas de arriba, más la
    documentación para registrarlo en los agentes más comunes.
-3. **Opcional: abrir el agente desde la TUI.** Una acción **manual** sobre la
+3. **Pospuesta: abrir el agente desde la TUI.** Una acción **manual** sobre la
    tarea seleccionada que abre una terminal con el agente en su directorio y
    la tarea como primer mensaje. Siempre una tarea a la vez y siempre por
-   decisión de la persona.
+   decisión de la persona. Queda fuera de esta entrega; si se retoma, sería
+   una plantilla de comando en la configuración (por ejemplo
+   `xdg-terminal-exec claude "{task}"`), no soporte para agentes concretos.
 4. **Panel de Omarchy.** Un contador de tareas delegadas pendientes o en
    revisión.
 
-## Definiciones abiertas
+## Decisiones
 
-Hay que cerrarlas antes de implementar:
+Cerradas el 2026-12-01:
 
-1. ¿El campo `agent` es texto libre o una lista configurable de agentes?
-2. ¿El directorio de trabajo es por tarea, por proyecto o uno global en la
-   configuración?
-3. ¿Una tarea `hecha` por un agente cuenta como completada en protas (y en
-   las estadísticas), o queda en revisión hasta que la persona la confirme?
-4. ¿Las tareas delegadas que no se hicieron se arrastran al día siguiente
-   como las demás?
-5. ¿El resultado se guarda en un campo propio de la tarea o se agrega a la
-   nota del día?
-6. ¿La fase 3 (abrir el agente desde la TUI) entra, y con qué terminal y qué
-   agentes?
+1. **`agent` es texto libre**, sin lista configurable. La TUI sugiere los
+   agentes ya usados.
+2. **El directorio es por tarea y hereda del proyecto.** Sin ninguno de los
+   dos, la tarea queda sin directorio; nunca `/`.
+3. **Lo que termina un agente espera confirmación.** Queda como `hecha sin
+   confirmar` y solo cuenta como completada cuando la persona la marca.
+4. **Las tareas delegadas se arrastran** como las demás, con su agente,
+   directorio y resultado. `pendiente`, `requiere revisión` y `hecha sin
+   confirmar` conservan su estado; `tomada` vuelve a `pendiente`.
+5. **El resultado va en un campo propio** de la tarea, no en la nota del día.
+6. **La fase 3 queda fuera** de esta entrega.
