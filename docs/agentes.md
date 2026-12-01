@@ -1,7 +1,8 @@
 # Tareas para agentes de IA
 
-> **Diseño cerrado, sin implementar.** Las definiciones que estaban abiertas
-> se cerraron el 2026-12-01 y están en [Decisiones](#decisiones).
+> **Fase 1 implementada (modelo y CLI); las fases 2 y 4 están pendientes.**
+> Las definiciones que estaban abiertas se cerraron el 2026-12-01 y están en
+> [Decisiones](#decisiones).
 
 ## Problema y objetivo
 
@@ -81,12 +82,19 @@ Siguiendo los patrones que ya existen:
 protas add "Revisar los PR abiertos de protas" --agent claude
 protas set 12 --agent codex          # como set para prioridad y estimación
 protas set 12 --agent ""             # quitar la delegación
+protas set 12 --dir ~/Projects/protas
+protas dir ~/Projects/protas --project 3   # el directorio que heredan sus tareas
 protas list --agent                  # solo las tareas delegadas
 protas list --agent claude --json    # las de un agente, para scripts
 ```
 
-En la TUI, una tecla para asignar o quitar el agente de la tarea
-seleccionada, y una marca visible en la lista (por ejemplo `@claude`).
+En la TUI, `@` asigna o quita el agente de la tarea seleccionada y sugiere
+los ya usados; la lista marca la tarea con `@claude` y su estado.
+
+En la base se guarda en inglés (`pending`, `claimed`, `done`, `review`) y
+se muestra en español (`pendiente`, `tomada`, `hecha sin confirmar`,
+`requiere revisión`). Quitar el agente borra la delegación pero conserva el
+resultado.
 
 ## Servidor MCP: `protas mcp`
 
@@ -140,7 +148,7 @@ protas.
 
 ## Fases
 
-1. **Modelo y CLI.** Columnas `agent`, estado, resultado y directorio
+1. **Modelo y CLI (hecha).** Columnas `agent`, estado, resultado y directorio
    (migración v6), las opciones `--agent` en `add`, `set` y `list`, y la
    marca en la TUI. Ya es útil sola con `protas list --agent --json`.
 2. **Servidor MCP.** `protas mcp` con las herramientas de arriba, más la
