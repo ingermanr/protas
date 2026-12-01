@@ -1,4 +1,8 @@
-"""Schema 5: every entry reaches the version that carries priority and estimate."""
+"""Schema 5: every entry reaches the version that carries priority and estimate.
+
+The current schema is newer; these tests run as the protas whose schema was
+version 5 so they stay about priority and estimate.
+"""
 
 import sqlite3
 import tempfile
@@ -8,10 +12,10 @@ from unittest import mock
 
 from protas import db
 from protas.store import Store
-from tests.support import at_version_3, at_version_4
+from tests.support import at_version_3, at_version_4, pin_version_5
 
 DATA = (
-    "SELECT * FROM workspaces ORDER BY id",
+    "SELECT id, kind, title, date, note, parent_id, created_at FROM workspaces ORDER BY id",
     "SELECT id, workspace_id, project_id, parent_id, text, done, done_at, "
     "origin_id, position, created_at FROM tasks ORDER BY id",
     "SELECT * FROM carries ORDER BY origin_id, workspace_id",
@@ -23,6 +27,7 @@ NEW_COLUMNS = {"priority", "estimate"}
 
 class SchemaV5Test(unittest.TestCase):
     def setUp(self):
+        pin_version_5(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)

@@ -25,7 +25,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Iterator
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 # The first numbered shape: what the move from days to workspaces produces.
 BASELINE_VERSION = 3
@@ -141,12 +141,61 @@ CREATE TABLE IF NOT EXISTS recurrence_tasks (
 CREATE INDEX IF NOT EXISTS idx_recurrence_tasks_task ON recurrence_tasks(task_id);
 """
 
-# What a new database gets: the newest shape.
-SCHEMA = SCHEMA_HEAD + TASKS_TABLE_V5 + SCHEMA_TAIL + SCHEMA_RECURRENCES
-
 # The shape of version 4, frozen: the baseline plus the recurring tables.
 # Tests use it to build a database as an installed protas left it.
 SCHEMA_V4 = SCHEMA_V3 + SCHEMA_RECURRENCES
+
+# The shape of version 5, frozen: priority and estimate on every entry.
+SCHEMA_V5 = SCHEMA_HEAD + TASKS_TABLE_V5 + SCHEMA_TAIL + SCHEMA_RECURRENCES
+
+# Version 6: an entry can be delegated to an AI agent. The recipient is free
+# text, the state follows pending, claimed, done (by the agent, waiting for
+# the person) or review, the result is what the agent left, and the
+# directory says where it works. A project carries a directory its tasks
+# inherit. Every column is nullable and at the end, so the 5 to 6 step is an
+# ADD COLUMN and a migrated database ends with the same shape as a new one.
+SCHEMA_HEAD_V6 = """
+CREATE TABLE IF NOT EXISTS workspaces (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL CHECK (kind IN ('day', 'project')),
+    title       TEXT NOT NULL,
+    date        TEXT UNIQUE,
+    note        TEXT NOT NULL DEFAULT '',
+    parent_id   INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL,
+    dir         TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_workspaces_parent ON workspaces(parent_id);
+CREATE INDEX IF NOT EXISTS idx_workspaces_kind   ON workspaces(kind);
+
+"""
+
+AGENT_STATES = ("pending", "claimed", "done", "review")
+
+TASKS_TABLE_V6 = """CREATE TABLE IF NOT EXISTS tasks (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    project_id   INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,
+    parent_id    INTEGER REFERENCES tasks(id) ON DELETE CASCADE,
+    text         TEXT NOT NULL,
+    done         INTEGER NOT NULL DEFAULT 0,
+    done_at      TEXT,
+    origin_id    INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+    position     INTEGER NOT NULL DEFAULT 0,
+    created_at   TEXT NOT NULL,
+    priority     INTEGER CHECK (priority IS NULL OR priority IN (1, 2, 3)),
+    estimate     INTEGER CHECK (estimate IS NULL OR estimate > 0),
+    agent        TEXT,
+    agent_state  TEXT CHECK (agent_state IS NULL OR agent_state IN
+                     ('pending', 'claimed', 'done', 'review')),
+    result       TEXT,
+    dir          TEXT
+);
+""" + TASKS_INDEXES
+
+# What a new database gets: the newest shape.
+SCHEMA = SCHEMA_HEAD_V6 + TASKS_TABLE_V6 + SCHEMA_TAIL + SCHEMA_RECURRENCES
 
 # The search index is optional: some SQLite builds ship without FTS5 and
 # the application must still start there, falling back to a plain scan.
@@ -646,9 +695,28 @@ def _add_task_details(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+# Version 6: delegation to AI agents. Additive like version 5; the CHECK
+# keeps the state inside the four the commands know.
+SCHEMA_DELEGATION = """
+ALTER TABLE tasks ADD COLUMN agent TEXT;
+ALTER TABLE tasks ADD COLUMN agent_state TEXT
+    CHECK (agent_state IS NULL OR agent_state IN ('pending', 'claimed', 'done', 'review'));
+ALTER TABLE tasks ADD COLUMN result TEXT;
+ALTER TABLE tasks ADD COLUMN dir TEXT;
+ALTER TABLE workspaces ADD COLUMN dir TEXT;
+"""
+
+
+def _add_delegation(conn: sqlite3.Connection) -> None:
+    """Version 5 to 6: agent, state, result and directory."""
+    for statement in _statements(SCHEMA_DELEGATION):
+        conn.execute(statement)
+
+
 MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {
     3: _add_recurrences,
     4: _add_task_details,
+    5: _add_delegation,
 }
 
 
