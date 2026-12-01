@@ -174,7 +174,9 @@ class Task:
         """The agent and, past pending, its state: "@claude tomada"."""
         if not self.agent:
             return ""
-        label = AGENT_STATE_LABELS.get(self.agent_state or "", "")
+        # Once the person marks it done, the agent's state is history: the
+        # entry no longer waits for anyone.
+        label = "" if self.done else AGENT_STATE_LABELS.get(self.agent_state or "", "")
         return f"@{self.agent} {label}" if label else f"@{self.agent}"
 
 

@@ -92,6 +92,39 @@ class SchemaV6Test(unittest.TestCase):
         self.assertIn("from version 5 to 6", notices[0])
         self.assertIn(str(copy), notices[0])
 
+    def shape(self, path):
+        conn = sqlite3.connect(str(path))
+        try:
+            return {
+                table: (
+                    conn.execute(f"PRAGMA table_info({table})").fetchall(),
+                    conn.execute(f"PRAGMA index_list({table})").fetchall(),
+                    conn.execute(f"PRAGMA foreign_key_list({table})").fetchall(),
+                )
+                for table in ("tasks", "workspaces")
+            }
+        finally:
+            conn.close()
+
+    def test_a_migrated_database_has_the_shape_of_a_new_one(self):
+        self.build_version_5()
+        Store(path=self.db).close()
+        fresh = self.dir / "fresh.db"
+        Store(path=fresh).close()
+
+        self.assertEqual(self.shape(self.db), self.shape(fresh))
+        for path in (self.db, fresh):
+            conn = sqlite3.connect(str(path))
+            try:
+                with self.subTest(path=path.name), self.assertRaises(sqlite3.IntegrityError):
+                    conn.execute("UPDATE tasks SET agent_state = 'bogus'")
+                    conn.execute(
+                        "INSERT INTO tasks (workspace_id, text, done, position, created_at, "
+                        "agent_state) VALUES (1, 'x', 0, 0, 'now', 'bogus')"
+                    )
+            finally:
+                conn.close()
+
     def test_a_version_3_database_reaches_version_6_in_one_open(self):
         with at_version_3():
             store = Store(path=self.db)

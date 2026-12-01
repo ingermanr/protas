@@ -73,6 +73,16 @@ class StoreDelegationTest(unittest.TestCase):
         self.assertFalse(task.done)
         self.assertEqual(self.store.counts(self.day.id)["done"], 0)
 
+    def test_a_confirmed_task_no_longer_says_it_waits_for_confirmation(self):
+        task = self.store.add_task("Algo", self.day.id, agent="claude")
+        self.store.claim_task(task.id)
+        self.store.complete_task(task.id, "Hecho")
+        self.assertEqual(self.store.task(task.id).details, "@claude hecha sin confirmar")
+
+        task = self.store.set_done(task.id, True)
+
+        self.assertEqual(task.details, "@claude")
+
     def test_a_task_can_be_flagged_for_review_with_its_reason(self):
         task = self.store.add_task("Algo", self.day.id, agent="claude")
 
@@ -298,6 +308,18 @@ class CliDelegationTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("no es un directorio", err)
         self.assertIsNone(self.entries()[0]["dir"])
+
+    def test_a_refused_directory_with_other_options_writes_none_of_them(self):
+        task_id = self.add("Algo")
+        before = self.entries()
+
+        code, _, err = self.run_cli(
+            "set", str(task_id), "--priority", "alta", "--agent", "z", "--dir", "/"
+        )
+
+        self.assertEqual(code, 1)
+        self.assertIn("la raíz", err)
+        self.assertEqual(self.entries(), before)
 
     def test_set_names_every_option_when_nothing_changes(self):
         task_id = self.add("Algo")
