@@ -577,9 +577,9 @@ si el panel de Omarchy está instalado:
 
 ```
 ████████████████████
-██                ██   protas 0.2.0
+██                ██   protas 0.3.0
 ██  ██  ████████  ██   ────────────
-██                ██   schema    5
+██                ██   schema    6
 ██  ██  ████████  ██   database  ~/.local/share/protas/protas.db
 ██                ██   panel     installed
 ██  ██  ████      ██   github.com/ingermanr/protas
@@ -587,7 +587,7 @@ si el panel de Omarchy está instalado:
 ████████████████████
 ```
 
-En un script o una tubería imprime solo `protas 0.2.0 (schema 6)`. El logo
+En un script o una tubería imprime solo `protas 0.3.0 (schema 6)`. El logo
 sale en el turquesa del proyecto, salvo con `NO_COLOR` o en una terminal
 `dumb`.
 
