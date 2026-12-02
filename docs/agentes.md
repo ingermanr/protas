@@ -41,7 +41,8 @@ hace con sus propios permisos, y el resultado vuelve a protas.
 Una tarea puede tener, además de lo que ya tiene:
 
 - **Destinatario (`agent`)**: un texto libre, como `claude`, `codex` o
-  `cualquiera`. No es una lista cerrada de proveedores. Para evitar errores
+  `cualquiera`, sin `:` (el historial guarda `agente: tarea`). Se delegan
+  tareas; una mención de proyecto no se delega. No es una lista cerrada de proveedores. Para evitar errores
   de tipeo, la TUI sugiere los agentes que ya se usaron.
 - **Estado de delegación**:
 
@@ -62,7 +63,8 @@ Una tarea puede tener, además de lo que ya tiene:
   en un campo propio de la tarea. La nota del día sigue siendo solo de la
   persona.
 - **Directorio de trabajo** (opcional): dónde debe trabajar el agente. Se
-  define por tarea; si la tarea no lo tiene, hereda el del proyecto; si
+  define por tarea; si la tarea no lo tiene, hereda el del proyecto (y el
+  de los proyectos que lo contienen, hacia arriba); si
   ninguno lo tiene, la tarea queda sin directorio y el agente trabaja donde
   la persona lo abrió.
   **No es la raíz de la máquina (`/`):** ahí el agente puede tocar cualquier
@@ -149,6 +151,10 @@ protas.
 - **Superficie mínima del MCP.** Solo lee tareas delegadas y escribe estado y
   resultado. No borra ni crea, tampoco el día de un evento. Una tarea que la
   persona ya cerró no se puede cambiar.
+- **Identidad del agente.** MCP no le dice al servidor de forma confiable
+  qué agente lo llama, así que protas no comprueba que quien toma una tarea
+  sea el agente al que se delegó. El nombre del agente orienta a la persona
+  y al filtro de `list_agent_tasks`; no es un permiso.
 - **Trazabilidad.** Cada cambio de estado queda como evento en la tabla
   `events`, que ya alimenta `protas history`: `agent_assigned`,
   `agent_removed`, `agent_claimed`, `agent_done` y `agent_review`, con el

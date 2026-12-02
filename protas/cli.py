@@ -357,8 +357,13 @@ def _for_agent(nodes, agent: str | None):
         yield from nodes
         return
     wanted = agent.strip().casefold()
-    for node, depth in nodes:
+    # An entry whose parent is left out starts at the margin; its own kept
+    # children still nest under it.
+    shown: dict[int, int] = {}
+    for node, _ in nodes:
         if node.agent and (not wanted or node.agent.casefold() == wanted):
+            depth = shown[node.parent_id] + 1 if node.parent_id in shown else 0
+            shown[node.id] = depth
             yield node, depth
 
 
@@ -508,6 +513,8 @@ def cmd_set(store: Store, args) -> int:
     # entry as it was.
     if workdir is not None:
         check_workdir(workdir)
+    if agent is not None:
+        store.check_delegation(store.task(args.id), agent)
     task = store.set_details(args.id, **changes) if changes else store.task(args.id)
     if agent is not None:
         task = store.set_agent(args.id, agent)

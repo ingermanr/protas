@@ -358,6 +358,36 @@ class McpTest(unittest.TestCase):
         self.assertFalse(self.store.conn.in_transaction)
         self.assertEqual(self.store.task(task.id).agent_state, "pending")
 
+    def test_a_report_already_made_cannot_be_rewritten_through_mcp(self):
+        task = self.store.add_task("Algo", self.day.id, agent="claude")
+        self.call("complete_task", id=task.id, result="Primera")
+
+        self.assertIn("espera a la persona",
+                      self.failure("complete_task", id=task.id, result="Otra"))
+        self.assertEqual(self.store.task(task.id).result, "Primera")
+
+    def test_a_huge_id_is_a_task_that_does_not_exist(self):
+        self.assertIn("no existe", self.failure("get_task", id=2 ** 70))
+        self.assertIn("no existe", self.failure("claim_task", id=-(2 ** 70)))
+
+    def test_a_line_with_a_byte_order_mark_is_read(self):
+        replies = self.exchange("\ufeff" + json.dumps(request("ping", id=5)))
+
+        self.assertEqual(replies, [{"jsonrpc": "2.0", "id": 5, "result": {}}])
+
+    def test_get_task_of_a_project_on_the_agenda_carries_that_day(self):
+        project = self.store.create_project("protas")
+        self.store.add_mention(project.id, self.day.id)
+        self.store.set_note(self.day.id, "Hoy toca protas")
+        task = self.store.add_task("Publicar", project.id, agent="claude")
+        before = list(self.store.conn.iterdump())
+
+        _, data = self.call("get_task", id=task.id)
+
+        self.assertEqual(data["day"], {"date": "2026-12-01", "note": "Hoy toca protas"})
+        self.assertEqual(data["project"]["title"], "protas")
+        self.assertEqual(list(self.store.conn.iterdump()), before)
+
     def test_a_request_id_must_be_a_string_or_an_integer(self):
         replies = self.exchange(
             *[{"jsonrpc": "2.0", "id": bad, "method": "ping"}

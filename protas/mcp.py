@@ -136,7 +136,8 @@ class Server:
     def receive(self, line: str):
         """The reply to one line, or None when there is nothing to say."""
         try:
-            message = json.loads(line)
+            # Some writers start a stream with a byte order mark.
+            message = json.loads(line.lstrip("\ufeff"))
         except ValueError:
             return _error(None, PARSE_ERROR, "Parse error")
         if isinstance(message, list):
@@ -248,6 +249,13 @@ class Server:
     def get_task(self, arguments: dict) -> dict:
         task = self._delegated(arguments)
         workspace = self.store.workspace(task.workspace_id)
+        if workspace is not None and workspace.is_project:
+            # A project task is worked from the last day the project was on
+            # the agenda; found without creating any day.
+            day_id = self.store.existing_context_day(workspace.id)
+            day = self.store.workspace(day_id) if day_id is not None else None
+        else:
+            day = workspace
         project = (
             self.store.workspace(task.project_id)
             if task.is_mention
@@ -257,8 +265,8 @@ class Server:
         data.update(
             {
                 "day": (
-                    {"date": workspace.date, "note": workspace.note}
-                    if workspace is not None and workspace.is_day
+                    {"date": day.date, "note": day.note}
+                    if day is not None and day.is_day
                     else None
                 ),
                 "project": (
@@ -291,7 +299,8 @@ class Server:
         task_id = arguments.get("id")
         if not isinstance(task_id, int) or isinstance(task_id, bool):
             raise ToolError("id tiene que ser el número de la tarea")
-        task = self.store.task(task_id)
+        # SQLite ids fit in 64 bits; anything larger names no task.
+        task = self.store.task(task_id) if -(2 ** 63) <= task_id < 2 ** 63 else None
         if task is None:
             raise ToolError(f"la tarea {task_id} no existe")
         if not task.agent:

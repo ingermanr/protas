@@ -396,12 +396,14 @@ class DelegationHistoryTest(unittest.TestCase):
 
         self.assertEqual(self.story(), [("agent_assigned", "claude: Revisar los PR")])
 
-    def test_a_mention_records_on_its_project(self):
+    def test_a_mention_cannot_be_delegated_and_records_nothing(self):
         mention = self.store.add_mention(self.project.id, self.day.id)
 
-        self.store.set_agent(mention.id, "claude")
+        with self.assertRaisesRegex(ValueError, "un proyecto no se delega"):
+            self.store.set_agent(mention.id, "claude")
 
-        self.assertEqual(self.story(), [("agent_assigned", "claude: protas")])
+        self.assertEqual(self.story(), [])
+        self.assertIsNone(self.store.task(mention.id).agent)
 
     def test_the_history_command_tells_who_did_what(self):
         task = self.store.add_task("Revisar los PR", self.project.id, agent="claude")
@@ -440,6 +442,114 @@ class DelegationHistoryTest(unittest.TestCase):
 
         self.assertEqual(after.streak, before.streak)
         self.assertEqual(after.active_days, before.active_days)
+
+
+
+class FollowUpTest(unittest.TestCase):
+    """The non-blocking follow-ups of the agent phases."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.db = str(self.root / "protas.db")
+        self.store = Store(path=self.db)
+        self.addCleanup(self.store.close)
+        self.day = self.store.ensure_day("2026-12-01")
+        self.work = self.root / "work"
+        self.work.mkdir()
+
+    def run_cli(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--db", self.db, *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_agent_name_cannot_carry_a_colon(self):
+        task = self.store.add_task("Algo", self.day.id)
+
+        with self.assertRaisesRegex(ValueError, "no puede llevar"):
+            self.store.set_agent(task.id, "mi: agente")
+        with self.assertRaisesRegex(ValueError, "no puede llevar"):
+            self.store.add_task("Otra", self.day.id, agent="a:b")
+
+        self.assertIsNone(self.store.task(task.id).agent)
+
+    def test_set_refuses_a_bad_agent_before_writing_anything(self):
+        task = self.store.add_task("Algo", self.day.id)
+        mention = self.store.add_mention(self.store.create_project("protas").id, self.day.id)
+
+        code, _, err = self.run_cli("set", str(task.id), "--priority", "alta", "--agent", "a:b")
+        self.assertEqual(code, 1)
+        self.assertIn("no puede llevar", err)
+        code, _, err = self.run_cli("set", str(mention.id), "--priority", "alta", "--agent", "claude")
+        self.assertEqual(code, 1)
+        self.assertIn("un proyecto no se delega", err)
+
+        self.assertIsNone(self.store.task(task.id).priority)
+        self.assertIsNone(self.store.task(mention.id).priority)
+
+    def test_clearing_the_agent_of_a_mention_still_works(self):
+        mention = self.store.add_mention(self.store.create_project("protas").id, self.day.id)
+
+        self.assertIsNone(self.store.set_agent(mention.id, "").agent)
+
+    def test_an_agent_report_waits_for_the_person_and_cannot_be_rewritten(self):
+        done = self.store.add_task("Uno", self.day.id, agent="claude")
+        self.store.complete_task(done.id, "Primera")
+        review = self.store.add_task("Dos", self.day.id, agent="claude")
+        self.store.flag_for_review(review.id, "Falta el token")
+
+        for task_id in (done.id, review.id):
+            with self.assertRaisesRegex(ValueError, "espera a la persona"):
+                self.store.complete_task(task_id, "Otra")
+            with self.assertRaisesRegex(ValueError, "espera a la persona"):
+                self.store.flag_for_review(task_id, "Otra")
+
+        self.assertEqual(self.store.task(done.id).result, "Primera")
+        self.assertEqual(self.store.task(review.id).result, "Falta el token")
+
+    def test_delegating_again_lets_the_agent_report_again(self):
+        task = self.store.add_task("Uno", self.day.id, agent="claude")
+        self.store.flag_for_review(task.id, "Falta el token")
+
+        self.store.set_agent(task.id, "codex")
+        task = self.store.complete_task(task.id, "Listo con el token nuevo")
+
+        self.assertEqual((task.agent_state, task.result), ("done", "Listo con el token nuevo"))
+
+    def test_a_nested_project_inherits_the_directory_of_the_one_that_holds_it(self):
+        outer = self.store.create_project("protas")
+        self.store.set_project_dir(outer.id, str(self.work))
+        holder = self.store.add_task("Paquete", outer.id)
+        inner = self.store.promote(holder.id)
+        task = self.store.add_task("PKGBUILD", inner.id, agent="claude")
+
+        self.assertEqual(self.store.effective_dir(task), str(self.work))
+
+    def test_nested_projects_that_hold_each_other_do_not_loop(self):
+        first = self.store.create_project("A")
+        second = self.store.promote(self.store.add_task("B", first.id).id)
+        self.store.add_mention(first.id, second.id)
+        task = self.store.add_task("x", second.id, agent="claude")
+
+        self.assertIsNone(self.store.effective_dir(task))
+
+    def test_list_agent_starts_at_the_margin_when_the_parent_is_left_out(self):
+        project = self.store.create_project("protas")
+        parent = self.store.add_task("Publicar", project.id)
+        child = self.store.add_task("PKGBUILD", project.id, parent_id=parent.id, agent="claude")
+        grandchild = self.store.add_task("Firmar", project.id, parent_id=child.id, agent="claude")
+
+        _, out, _ = self.run_cli("list", "--project", str(project.id), "--agent")
+        code, data, err = self.run_cli("list", "--project", str(project.id), "--agent", "--json")
+
+        self.assertEqual(
+            out,
+            f"{child.id} [ ] PKGBUILD  (@claude)\n{grandchild.id} [ ]   Firmar  (@claude)\n",
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual([e["depth"] for e in json.loads(data)["entries"]], [0, 1])
 
 
 if __name__ == "__main__":
