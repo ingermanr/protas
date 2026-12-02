@@ -181,7 +181,7 @@ Al abrir el día, las tareas pendientes del día anterior ya vienen cargadas.
 | `e` | editar el texto |
 | `!` | cambiar la prioridad: alta, media, baja o sin prioridad |
 | `E` | editar la estimación en minutos |
-| `@` | delegar la entrada a un agente de IA (vacío quita la delegación) |
+| `@` | delegar la entrada a un agente de IA: se escribe solo su nombre, como `claude` (vacío quita la delegación) |
 | `n` | editar la nota: `↑`/`↓` cambian de línea, `Enter` abre una línea, `Ctrl-S` guarda, `Esc` cancela |
 | `x` | borrar la entrada |
 | `/` | buscar; en los resultados, `j`/`k` mueven, `enter` abre y `esc` vuelve |
@@ -304,22 +304,47 @@ el editor del agente, que sugiere los agentes que ya usaste.
 
 Un agente lee y reporta sus tareas a través de MCP, el protocolo que hablan
 los agentes de IA. `protas mcp` no se ejecuta a mano: lo arranca el agente.
-Se registra una vez en cada uno:
+
+**1. Regístralo una vez en cada agente:**
 
 ```bash
-claude mcp add protas -- protas mcp   # Claude Code
-codex mcp add protas -- protas mcp    # Codex
+claude mcp add --scope user protas -- protas mcp   # Claude Code
+codex mcp add protas -- protas mcp                 # Codex
 ```
 
-Los agentes que se configuran con un archivo JSON (Gemini CLI, Claude
-Desktop y otros) aceptan esta entrada en `mcpServers`:
+En Claude Code, `--scope user` lo deja disponible en cualquier carpeta; sin
+esa opción queda solo para la carpeta desde la que lo registraste. Revisa
+que quedó con `claude mcp get protas`. Los agentes que se configuran con un
+archivo JSON (Gemini CLI, Claude Desktop y otros) aceptan esta entrada en
+`mcpServers`:
 
 ```json
 { "mcpServers": { "protas": { "command": "protas", "args": ["mcp"] } } }
 ```
 
-Después basta con pedirle al agente "revisa mis tareas de protas". Tiene
-cinco herramientas:
+**2. Delega la tarea en protas.** Escríbela como harías con cualquier tarea
+y, con ella seleccionada en la TUI, presiona `@` y escribe **solo el nombre
+del agente** (`claude`). `@` no crea una tarea: la instrucción va en el
+texto de la tarea. Si sabes dónde tiene que trabajar, dale un directorio:
+`protas set 12 --dir ~/Downloads`.
+
+**3. Abre el agente en la carpeta donde tiene que trabajar** (`cd ~/Downloads
+&& claude`). El agente actúa con los permisos de esa carpeta y te pide
+permiso para lo demás; si la tarea tiene directorio, se lo indica.
+
+**4. Pídele "revisa mis tareas de protas".** Te muestra las tareas que le
+delegaste en el día y **tú eliges** cuáles hacer. Por cada una, la toma
+(`tomada`), la hace pidiéndote los permisos que necesite y deja lo que hizo
+(`hecha sin confirmar`) o el motivo por el que se detuvo (`requiere
+revisión`). Solo ve las tareas del día que ya abriste: si hoy no has abierto
+protas, abre la TUI o corre cualquier comando antes, para que lo pendiente
+llegue al día.
+
+**5. Confirma en protas.** Revisa el resultado (aparece junto a la tarea en
+`protas list --agent --json`) y márcala como hecha, como cualquier tarea.
+Hasta entonces no cuenta como completada.
+
+El agente tiene cinco herramientas:
 
 | Herramienta | Qué hace |
 |---|---|
@@ -331,10 +356,9 @@ cinco herramientas:
 
 El servidor solo ve las tareas delegadas y solo escribe su estado y su
 resultado: no crea días, no borra y no toca las notas. Una tarea que ya
-cerraste no la puede cambiar. Leer no escribe nada:
-si el día todavía no existe, la lista sale vacía. Tú decides en el agente qué
-se ejecuta, con los permisos que él pida. Cada cambio queda en el historial
-del proyecto (`protas history`).
+cerraste no la puede cambiar. Tú decides en el agente qué se ejecuta, con
+los permisos que él pida. Cada cambio queda en el historial del proyecto
+(`protas history`).
 
 El diseño completo está en [docs/agentes.md](docs/agentes.md).
 

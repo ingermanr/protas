@@ -107,8 +107,8 @@ se implementa a mano en Python, sin el SDK, para no añadir dependencias.
 Se registra una vez en cada agente:
 
 ```
-claude mcp add protas -- protas mcp   # Claude Code
-codex mcp add protas -- protas mcp    # Codex
+claude mcp add --scope user protas -- protas mcp   # Claude Code, en cualquier carpeta
+codex mcp add protas -- protas mcp                 # Codex
 ```
 
 Los que se configuran con JSON aceptan
