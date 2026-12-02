@@ -16,7 +16,7 @@ from tests.test_updates_chain import LEGACY_SCHEMA
 
 NEW_TABLES = {"recurrences", "recurrence_tasks"}
 DATA = (
-    "SELECT * FROM workspaces ORDER BY id",
+    "SELECT id, kind, title, date, note, parent_id, created_at FROM workspaces ORDER BY id",
     "SELECT id, workspace_id, project_id, parent_id, text, done, done_at, "
     "origin_id, position, created_at FROM tasks ORDER BY id",
     "SELECT * FROM carries ORDER BY origin_id, workspace_id",

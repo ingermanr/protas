@@ -181,6 +181,7 @@ Al abrir el día, las tareas pendientes del día anterior ya vienen cargadas.
 | `e` | editar el texto |
 | `!` | cambiar la prioridad: alta, media, baja o sin prioridad |
 | `E` | editar la estimación en minutos |
+| `@` | delegar la entrada a un agente de IA (vacío quita la delegación) |
 | `n` | editar la nota: `↑`/`↓` cambian de línea, `Enter` abre una línea, `Ctrl-S` guarda, `Esc` cancela |
 | `x` | borrar la entrada |
 | `/` | buscar; en los resultados, `j`/`k` mueven, `enter` abre y `esc` vuelve |
@@ -207,6 +208,9 @@ protas add "Preparar la reunion" --priority alta --estimate 1h30
 protas add "Esquema de la tabla" --project 3
 protas set 6 --priority media --estimate 45m
 protas set 6 --priority ninguna        # la deja sin prioridad
+protas add "Revisar los PR" --agent claude --dir ~/Projects/protas
+protas list --agent claude --json   # las tareas de un agente
+protas dir ~/Projects/protas --project 3   # el directorio del proyecto
 protas list --date 2026-11-11
 protas list --all --json        # el día como datos, para otras herramientas
 protas done 6
@@ -234,7 +238,8 @@ con un error y no crea ningún día.
 pendiente, así que un panel puede consultarlo cada pocos segundos sin
 cambiar la base. Devuelve el espacio (`workspace`), los totales
 (`counts`), la nota (`note`) y las entradas (`entries`) con su
-profundidad, su origen, su prioridad y sus minutos estimados, y en las
+profundidad, su origen, su prioridad, sus minutos estimados, su
+delegación a un agente (`agent`, `agent_state`, `result` y `dir`) y, en las
 menciones, el avance del proyecto.
 
 ### Prioridad y estimación
@@ -261,6 +266,40 @@ borrar se escribe `ninguna`.
 
 El arrastre copia la prioridad y la estimación junto con el texto, y
 `protas stats` suma lo estimado de cada día.
+
+### Tareas para agentes de IA
+
+Una entrada se puede delegar a un agente de IA (Claude Code, Codex,
+OpenCode…). El nombre del agente es texto libre:
+
+```bash
+protas add "Revisar los PR abiertos de protas" --agent claude
+protas set 12 --agent codex            # cambia el agente
+protas set 12 --agent ""               # quita la delegación
+protas set 12 --dir ~/Projects/protas  # dónde trabaja el agente
+protas dir ~/Projects/protas --project 3   # directorio de un proyecto
+protas dir --project 3                 # lo muestra; dir "" lo quita
+protas list --agent                    # solo las tareas delegadas
+protas list --agent claude --json      # las de un agente, para scripts
+```
+
+La lista marca la entrada con `@claude` y, cuando avanza, con su estado:
+`tomada`, `hecha sin confirmar` o `requiere revisión`. En la TUI, `@` abre
+el editor del agente, que sugiere los agentes que ya usaste.
+
+- **Directorio**: el de la tarea y, si no tiene, el del proyecto que la
+  contiene. Se guarda absoluto, tiene que existir, y la raíz del sistema
+  (`/`) se rechaza. Sin directorio, el agente trabaja donde lo abriste.
+- **Confirmación**: lo que un agente termina queda como `hecha sin
+  confirmar`, con su resultado, y no cuenta como completado hasta que tú lo
+  marcas.
+- **Arrastre**: una tarea delegada pasa al día siguiente con su agente,
+  su directorio y su resultado; si estaba `tomada`, vuelve a quedar
+  pendiente para que otro agente la pueda tomar.
+
+Por ahora `protas list --agent --json` es la forma de pasarle las tareas a
+un agente. El servidor MCP que les permite tomarlas y dejar su resultado es
+la siguiente fase: [docs/agentes.md](docs/agentes.md).
 
 ### Tareas recurrentes
 
@@ -438,6 +477,10 @@ la búsqueda sigue funcionando con un escaneo simple, solo que más lento.
 - **Prioridad y estimación**: cada entrada puede guardar una prioridad
   (`alta`, `media`, `baja`) y una estimación en minutos. Las dos son
   opcionales y el arrastre las copia con el texto.
+- **Delegación**: cada entrada puede guardar un agente, el estado de la
+  delegación, el resultado que dejó el agente y un directorio de trabajo;
+  un proyecto puede guardar el directorio que heredan sus tareas. Todo es
+  opcional (esquema 6) y el arrastre lo copia.
 - **Procedencia**: una entrada arrastrada lo dice: `(de ayer)` o
   `(de 2026-11-08)`. Al abrir el día, lo que quedó sin marcar ayer ya está
   en la agenda de hoy: no hay que importar nada.
@@ -486,7 +529,25 @@ Para volver atrás, cierra `protas` y reemplaza la base por la copia.
 ### Revisar la instalación
 
 `protas version` dice qué versión de `protas` está instalada y qué versión
-de esquema entiende. No abre la base.
+de esquema entiende. No abre la base. En una terminal lo muestra como una
+tarjeta, con el logo al lado de la versión, el esquema, dónde está la base y
+si el panel de Omarchy está instalado:
+
+```
+████████████████████
+██                ██   protas 0.2.0
+██  ██  ████████  ██   ────────────
+██                ██   schema    5
+██  ██  ████████  ██   database  ~/.local/share/protas/protas.db
+██                ██   panel     installed
+██  ██  ████      ██   github.com/ingermanr/protas
+██                ██
+████████████████████
+```
+
+En un script o una tubería imprime solo `protas 0.2.0 (schema 6)`. El logo
+sale en el turquesa del proyecto, salvo con `NO_COLOR` o en una terminal
+`dumb`.
 
 `protas doctor` revisa la base sin crearla, migrarla ni escribirla:
 
@@ -563,6 +624,9 @@ del widget. Su código está en
 
 - Publicar protas en el repositorio de paquetes de Omarchy
   (`omarchy pkg add protas`).
+- Delegar tareas a agentes de IA (Claude Code, Codex…) a través de un
+  servidor MCP. La fase 1 (modelo y CLI) está hecha; sigue el servidor MCP:
+  [docs/agentes.md](docs/agentes.md).
 
 ## Licencia
 

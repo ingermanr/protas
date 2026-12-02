@@ -7,6 +7,7 @@ creates, migrates nor writes the database.
 import contextlib
 import hashlib
 import io
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -69,6 +70,87 @@ class VersionTest(DoctorCase):
         before = self.digest()
         self.assertEqual(self.run_cli("version")[0], 0)
         self.assertEqual(self.digest(), before)
+
+
+class Terminal(io.StringIO):
+    """Captured output that says it is a terminal, as a person's would."""
+
+    def isatty(self):
+        return True
+
+
+TURQUOISE = "\033[38;2;115;218;202m"
+
+
+class VersionCardTest(DoctorCase):
+    """In a terminal, `protas version` presents the tool with its logo."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = Path(self.tmp.name) / "config"
+        env = {"XDG_CONFIG_HOME": str(self.config), "TERM": "xterm-256color"}
+        patcher = mock.patch.dict("os.environ", env)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("NO_COLOR", None)
+
+    def run_in_terminal(self, *args):
+        out, err = Terminal(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = cli.main(["--db", str(self.db), *args])
+        return code, out.getvalue(), err.getvalue()
+
+    def plain(self, text):
+        return text.replace(TURQUOISE, "").replace("\033[0m", "")
+
+    def test_it_shows_the_logo_next_to_the_version_schema_and_database(self):
+        code, out, err = self.run_in_terminal("version")
+
+        self.assertEqual(code, 0)
+        self.assertEqual(err, "")
+        lines = self.plain(out).splitlines()
+        self.assertEqual(len(lines), 9)
+        self.assertTrue(lines[0].startswith("█" * 20))
+        self.assertTrue(lines[-1].startswith("█" * 20))
+        card = self.plain(out)
+        self.assertIn(f"protas {protas.__version__}", card)
+        self.assertIn("schema    3", card)
+        self.assertIn(f"database  {self.db}", card)
+        self.assertIn("github.com/ingermanr/protas", card)
+
+    def test_the_logo_is_drawn_in_the_turquoise_of_the_logo(self):
+        _, out, _ = self.run_in_terminal("version")
+        self.assertIn(TURQUOISE + "█", out)
+        self.assertTrue(out.splitlines()[0].startswith(TURQUOISE))
+
+    def test_no_color_draws_the_same_card_without_escapes(self):
+        with mock.patch.dict("os.environ", {"NO_COLOR": "1"}):
+            _, out, _ = self.run_in_terminal("version")
+        self.assertNotIn("\033[", out)
+        self.assertTrue(out.startswith("█" * 20))
+
+    def test_a_dumb_terminal_gets_no_escapes(self):
+        with mock.patch.dict("os.environ", {"TERM": "dumb"}):
+            _, out, _ = self.run_in_terminal("version")
+        self.assertNotIn("\033[", out)
+
+    def test_it_says_whether_the_omarchy_panel_is_installed(self):
+        _, out, _ = self.run_in_terminal("version")
+        self.assertIn("panel     not installed", self.plain(out))
+
+        (self.config / "omarchy" / "plugins" / "io.github.ingermanr.protas").mkdir(parents=True)
+        _, out, _ = self.run_in_terminal("version")
+        self.assertIn("panel     installed", self.plain(out))
+
+    def test_the_card_does_not_open_the_database(self):
+        self.run_in_terminal("version")
+        self.assertEqual(self.names(), ["config"] if self.config.exists() else [])
+        self.assertFalse(self.db.exists())
+
+    def test_outside_a_terminal_the_single_line_stays(self):
+        code, out, _ = self.run_cli("version")
+        self.assertEqual(code, 0)
+        self.assertEqual(out, f"protas {protas.__version__} (schema 3)\n")
 
 
 class DoctorTest(DoctorCase):

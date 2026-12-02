@@ -22,7 +22,7 @@ from .store import Store, Task, Workspace, check_date, describe_event, today
 
 HELP = (
     "? ayuda | j/k mover | espacio completar | a tarea | A subtarea | p proyecto | "
-    "e editar | ! prioridad | E estimacion | n nota | x borrar | / buscar | "
+    "e editar | ! prioridad | E estimacion | @ agente | n nota | x borrar | / buscar | "
     "enter abrir | esc volver | ←/→ dia | h historia | s numeros | R recurrentes | q salir | "
     "r actualizar | g/G inicio/fin"
 )
@@ -36,7 +36,7 @@ KEYS = (
     ("a", "nueva tarea"),
     ("A", "nueva subtarea (la tarea pasa a ser proyecto)"),
     ("p", "promover la tarea a proyecto"),
-    ("e / ! / E", "editar: texto / prioridad / estimacion"),
+    ("e / ! / E / @", "editar: texto / prioridad / estimacion / agente"),
     ("x", "borrar la entrada"),
     ("n", "editar la nota"),
     ("/", "buscar en tareas, notas, dias y proyectos"),
@@ -51,7 +51,7 @@ KEYS = (
 
 def _help_lines() -> list[str]:
     """Every key and what it does, ready to draw."""
-    return [" Teclas", ""] + [f"  {key:<9}  {action}" for key, action in KEYS]
+    return [" Teclas", ""] + [f"  {key:<13}  {action}" for key, action in KEYS]
 
 
 SEARCH_HELP = "j/k mover | enter abrir | / buscar otra vez | esc volver | q salir"
@@ -640,6 +640,10 @@ def _run(stdscr, store: Store, date_str: str | None, project_id: int | None) -> 
                             estimate=parse_estimate(text) if text else None,
                         )
                         message = "estimacion actualizada"
+                    elif editor.kind == "agent":
+                        # An empty editor takes the delegation away.
+                        task = store.set_agent(editor.target_id, editor.text())
+                        message = f"agente: {task.agent}" if task.agent else "sin agente"
                     else:
                         target_workspace = editor.workspace_id or workspace.id
                         task = store.add_task(
@@ -818,6 +822,17 @@ def _run(stdscr, store: Store, date_str: str | None, project_id: int | None) -> 
                 editor.buffer = format_estimate(task.estimate)
             else:
                 message = "no hay ninguna entrada que estimar"
+        elif ch == ord("@"):
+            if rows:
+                task, _ = rows[selection]
+                used = ", ".join(store.agents_used())
+                hint = f"usados: {used}; " if used else ""
+                editor = Editor(
+                    f"Agente ({hint}vacio quita): ", "agent", target_id=task.id
+                )
+                editor.buffer = task.agent or ""
+            else:
+                message = "no hay ninguna entrada que delegar"
         elif ch == ord("n"):
             editor = note_editor(store.note(workspace.id))
             view = "tasks"

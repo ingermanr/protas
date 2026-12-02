@@ -186,7 +186,7 @@ class TuiSmokeTest(unittest.TestCase):
 
         lines = _help_lines()
         text = "\n".join(lines)
-        for key in ("j / k", "g / G", "espacio", "enter", "a", "A", "p", "e / ! / E", "x", "n",
+        for key in ("j / k", "g / G", "espacio", "enter", "a", "A", "p", "e / ! / E / @", "x", "n",
                     "h / s / R", "r", "←  / →", "esc", "?", "q"):
             self.assertTrue(
                 any(line.strip().startswith(key + "  ") for line in lines), f"{key!r} in\n{text}"
@@ -765,6 +765,45 @@ class TuiDetailsTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("45m", screens[0])
         self.assertEqual(self.read(task_id).estimate, 45)
+
+
+    def test_the_at_key_delegates_to_an_agent_and_the_list_marks_it(self):
+        task_id = self.add_task("Revisar los PR")
+
+        code, screens = self.drive([b"@", b"claude\r"])
+
+        self.assertEqual(code, 0)
+        self.assertIn("Agente", screens[0])
+        self.assertIn("@claude", screens[1])
+        task = self.read(task_id)
+        self.assertEqual(task.agent, "claude")
+        self.assertEqual(task.agent_state, "pending")
+
+    def test_the_agent_editor_suggests_the_agents_already_used(self):
+        self.add_task("Primera", agent="codex")
+        self.add_task("Segunda")
+
+        code, screens = self.drive([b"j", b"@", b"\r"])
+
+        self.assertEqual(code, 0)
+        self.assertIn("usados: codex", screens[1])
+
+    def test_an_empty_agent_editor_takes_the_delegation_away(self):
+        task_id = self.add_task("Revisar los PR", agent="claude")
+
+        code, _ = self.drive([b"@", b"\x7f" * 6 + b"\r"])
+
+        self.assertEqual(code, 0)
+        task = self.read(task_id)
+        self.assertIsNone(task.agent)
+        self.assertIsNone(task.agent_state)
+
+    def test_the_help_names_the_agent_key(self):
+        from protas.tui import HELP, _help_lines
+
+        self.assertIn("@ agente", HELP)
+        self.assertTrue(any("agente" in line for line in _help_lines()))
+        self.assertLessEqual(len(_help_lines()), 20)
 
 
 class TuiRecurringTest(unittest.TestCase):
