@@ -79,6 +79,9 @@ def _check_agent(value: str | None) -> str | None:
     if value is None:
         return None
     value = value.strip()
+    if ":" in value:
+        # The history stores "agent: entry"; a colon would split it wrong.
+        raise ValueError(f"el nombre del agente no puede llevar ':' ({value})")
     return value or None
 
 
@@ -447,7 +450,7 @@ class Store:
         if any, stays on the entry.
         """
         task = self._delegated(task_id)
-        agent = _check_agent(agent)
+        agent = self.check_delegation(task, agent)
         state = "pending" if agent else None
         if (task.agent, task.agent_state) == (agent, state):
             return task
@@ -461,6 +464,17 @@ class Store:
             self._record_delegation(task, "agent_removed", task.agent)
         self.conn.commit()
         return self.task(task_id)
+
+    def check_delegation(self, task: Task, agent: str | None) -> str | None:
+        """The agent ``task`` would be delegated to, or why it cannot be.
+
+        A mention stands for a whole project: its tasks are delegated, not
+        the project. Clearing is always allowed.
+        """
+        agent = _check_agent(agent)
+        if agent and task.is_mention:
+            raise ValueError("un proyecto no se delega a un agente; delega sus tareas")
+        return agent
 
     def set_dir(self, task_id: int, path: str | None) -> Task:
         """Set where an agent works on this entry; empty clears it."""
@@ -492,11 +506,24 @@ class Store:
             return task.dir
         start = task.project_id if task.is_mention else task.workspace_id
         workspace = self.workspace(start)
-        while workspace is not None and workspace.is_project:
+        seen: set[int] = set()
+        while workspace is not None and workspace.is_project and workspace.id not in seen:
             if workspace.dir:
                 return workspace.dir
-            workspace = self.workspace(workspace.parent_id) if workspace.parent_id else None
+            seen.add(workspace.id)
+            above = workspace.parent_id or self._holding_project(workspace.id)
+            workspace = self.workspace(above) if above else None
         return None
+
+    def _holding_project(self, project_id: int) -> int | None:
+        """The project whose entries mention ``project_id``: the one it grew from."""
+        row = self.conn.execute(
+            """SELECT w.id FROM tasks t JOIN workspaces w ON w.id = t.workspace_id
+               WHERE t.project_id = ? AND w.kind = 'project'
+               ORDER BY t.id LIMIT 1""",
+            (project_id,),
+        ).fetchone()
+        return row["id"] if row is not None else None
 
     def agents_used(self) -> list[str]:
         """Every agent some entry was delegated to, for suggestions."""
@@ -535,6 +562,11 @@ class Store:
         task = self._delegated(task_id)
         if task.agent_state is None:
             raise ValueError(f"la tarea {task_id} no está delegada a un agente")
+        if task.agent_state in ("done", "review"):
+            raise ValueError(
+                f"la tarea {task_id} ya espera a la persona; para que un agente"
+                " vuelva a trabajarla, hay que delegarla otra vez"
+            )
         text = (text or "").strip()
         if not text:
             raise ValueError("el agente tiene que dejar un texto")
@@ -1167,11 +1199,11 @@ class Store:
         A day is its own context. A project is worked from the last day it
         was on the agenda, and today when it was never scheduled.
         """
-        found = self._existing_context_day(workspace_id)
+        found = self.existing_context_day(workspace_id)
         return found if found is not None else self.ensure_day(today()).id
 
-    def _existing_context_day(self, workspace_id: int) -> int | None:
-        """The context day of ``context_day`` when it exists; never creates one."""
+    def existing_context_day(self, workspace_id: int) -> int | None:
+        """The day ``context_day`` would give, only when it exists; never writes."""
         workspace = self.workspace(workspace_id)
         if workspace is None:
             return None
@@ -1205,7 +1237,7 @@ class Store:
             day_id = (
                 self.context_day(workspace_id)
                 if create_day
-                else self._existing_context_day(workspace_id)
+                else self.existing_context_day(workspace_id)
             )
         day = self.workspace(day_id) if day_id is not None else None
         date = day.date if day is not None and day.date else today()
