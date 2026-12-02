@@ -343,9 +343,6 @@ class CliDelegationTest(unittest.TestCase):
         self.assertEqual(self.entries()[0]["dir"], str(self.work.resolve()))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class DelegationHistoryTest(unittest.TestCase):
     """Every change of a delegation is a line of the story."""
@@ -443,3 +440,7 @@ class DelegationHistoryTest(unittest.TestCase):
 
         self.assertEqual(after.streak, before.streak)
         self.assertEqual(after.active_days, before.active_days)
+
+
+if __name__ == "__main__":
+    unittest.main()

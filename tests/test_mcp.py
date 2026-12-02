@@ -341,6 +341,23 @@ class McpTest(unittest.TestCase):
         stored = self.store.task(task.id)
         self.assertEqual((stored.agent_state, stored.result), ("review", "Falta el token"))
 
+    def test_a_busy_database_is_a_tool_error_that_leaves_no_open_transaction(self):
+        import sqlite3
+
+        task = self.store.add_task("Algo", self.day.id, agent="claude")
+
+        def half_written(task_id):
+            self.store.conn.execute(
+                "UPDATE tasks SET agent_state = 'claimed' WHERE id = ?", (task_id,)
+            )
+            raise sqlite3.OperationalError("database is locked")
+
+        self.store.claim_task = half_written
+
+        self.assertIn("intenta de nuevo", self.failure("claim_task", id=task.id))
+        self.assertFalse(self.store.conn.in_transaction)
+        self.assertEqual(self.store.task(task.id).agent_state, "pending")
+
     def test_a_request_id_must_be_a_string_or_an_integer(self):
         replies = self.exchange(
             *[{"jsonrpc": "2.0", "id": bad, "method": "ping"}

@@ -197,7 +197,10 @@ class Server:
         except ValueError as error:
             return _result(request_id, _tool_result(str(error), is_error=True))
         except sqlite3.OperationalError as error:
-            # Usually the person is writing in protas at the same moment.
+            # Usually the person is writing in protas at the same moment. A
+            # half-written change is undone: this process lives long, and an
+            # open transaction would keep the database locked for everyone.
+            self.store.conn.rollback()
             return _result(
                 request_id,
                 _tool_result(f"la base de protas no respondió ({error}); intenta de nuevo",
