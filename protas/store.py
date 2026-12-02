@@ -368,6 +368,8 @@ class Store:
                 "UPDATE tasks SET agent = ?, agent_state = ?, dir = ? WHERE id = ?",
                 (agent, "pending" if agent else None, dir, new_id),
             )
+        if agent is not None:
+            self._record_delegation(self.task(new_id), "agent_assigned", agent, day_id)
         if workspace.is_project:
             # New work reopens a project that was completed while empty.
             self._write_mentions_done(workspace_id, False)
@@ -444,12 +446,19 @@ class Store:
         An empty agent takes the delegation away; the result the agent left,
         if any, stays on the entry.
         """
-        self._delegated(task_id)
+        task = self._delegated(task_id)
         agent = _check_agent(agent)
+        state = "pending" if agent else None
+        if (task.agent, task.agent_state) == (agent, state):
+            return task
         self.conn.execute(
             "UPDATE tasks SET agent = ?, agent_state = ? WHERE id = ?",
-            (agent, "pending" if agent else None, task_id),
+            (agent, state, task_id),
         )
+        if agent:
+            self._record_delegation(task, "agent_assigned", agent)
+        elif task.agent:
+            self._record_delegation(task, "agent_removed", task.agent)
         self.conn.commit()
         return self.task(task_id)
 
@@ -507,9 +516,11 @@ class Store:
             "UPDATE tasks SET agent_state = 'claimed' WHERE id = ? AND agent_state = 'pending'",
             (task_id,),
         )
-        self.conn.commit()
         if cursor.rowcount == 0:
+            self.conn.commit()
             raise ValueError(f"la tarea {task_id} ya fue tomada o terminada")
+        self._record_delegation(task, "agent_claimed", task.agent)
+        self.conn.commit()
         return self.task(task_id)
 
     def complete_task(self, task_id: int, result: str) -> Task:
@@ -530,8 +541,26 @@ class Store:
         self.conn.execute(
             "UPDATE tasks SET agent_state = ?, result = ? WHERE id = ?", (state, text, task_id)
         )
+        self._record_delegation(task, f"agent_{state}", task.agent)
         self.conn.commit()
         return self.task(task_id)
+
+    def _record_delegation(
+        self, task: Task, kind: str, agent: str, day_id: int | None = None
+    ) -> None:
+        """Tell the story of a delegation: who, and on which entry.
+
+        A mention belongs to the story of its project, like completing it.
+        The caller commits.
+        """
+        workspace_id = task.project_id if task.is_mention else task.workspace_id
+        self.record_event(
+            workspace_id,
+            kind,
+            text=f"{agent}: {self.title_of(task)}",
+            day_id=day_id,
+            task_id=task.id,
+        )
 
     def tasks_of(self, workspace_id: int, include_done: bool = True) -> list[Task]:
         """Return the top level entries of a workspace with their children.
@@ -1226,7 +1255,10 @@ class Store:
                WHERE w.kind = 'day'"""
         ).fetchall()
         event_dates = [
-            row["date"] for row in self.conn.execute("SELECT DISTINCT date FROM events").fetchall()
+            row["date"] for row in self.conn.execute(
+                # What an agent does is not the person's activity.
+                "SELECT DISTINCT date FROM events WHERE substr(kind, 1, 6) != 'agent_'"
+            ).fetchall()
         ]
 
         projects: list[ProjectStat] = []
