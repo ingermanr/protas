@@ -902,9 +902,12 @@ def cmd_mcp(store: Store, args) -> int:
     """
     from .mcp import serve
 
-    for stream in (sys.stdin, sys.stdout):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8")
+    # A line that is not UTF-8 becomes a parse error, not the end of the
+    # session.
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     try:
         serve(store, sys.stdin, sys.stdout)
     except KeyboardInterrupt:

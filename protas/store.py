@@ -551,7 +551,8 @@ class Store:
         """Tell the story of a delegation: who, and on which entry.
 
         A mention belongs to the story of its project, like completing it.
-        The caller commits.
+        An agent's report never creates a day: it may come from a project
+        that is on nobody's agenda. The caller commits.
         """
         workspace_id = task.project_id if task.is_mention else task.workspace_id
         self.record_event(
@@ -560,6 +561,7 @@ class Store:
             text=f"{agent}: {self.title_of(task)}",
             day_id=day_id,
             task_id=task.id,
+            create_day=False,
         )
 
     def tasks_of(self, workspace_id: int, include_done: bool = True) -> list[Task]:
@@ -1165,21 +1167,23 @@ class Store:
         A day is its own context. A project is worked from the last day it
         was on the agenda, and today when it was never scheduled.
         """
+        found = self._existing_context_day(workspace_id)
+        return found if found is not None else self.ensure_day(today()).id
+
+    def _existing_context_day(self, workspace_id: int) -> int | None:
+        """The context day of ``context_day`` when it exists; never creates one."""
         workspace = self.workspace(workspace_id)
         if workspace is None:
-            return self.ensure_day(today()).id
+            return None
         if workspace.is_day:
             return workspace.id
-
         row = self.conn.execute(
             """SELECT w.id FROM tasks t JOIN workspaces w ON w.id = t.workspace_id
                WHERE t.project_id = ? AND w.kind = 'day' AND w.date <= ?
                ORDER BY w.date DESC LIMIT 1""",
             (workspace_id, today()),
         ).fetchone()
-        if row is not None:
-            return row["id"]
-        return self.ensure_day(today()).id
+        return row["id"] if row is not None else None
 
     def record_event(
         self,
@@ -1188,15 +1192,22 @@ class Store:
         text: str = "",
         day_id: int | None = None,
         task_id: int | None = None,
+        create_day: bool = True,
     ) -> None:
         """Append a line to the story of a workspace.
 
         The day of the event is the day the user was working from, which
-        is not always the day the event happened on.
+        is not always the day the event happened on. Without
+        ``create_day`` a missing context day is not created: the event
+        takes today's date.
         """
         if day_id is None:
-            day_id = self.context_day(workspace_id)
-        day = self.workspace(day_id)
+            day_id = (
+                self.context_day(workspace_id)
+                if create_day
+                else self._existing_context_day(workspace_id)
+            )
+        day = self.workspace(day_id) if day_id is not None else None
         date = day.date if day is not None and day.date else today()
 
         self.conn.execute(

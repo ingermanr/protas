@@ -117,7 +117,7 @@ Los que se configuran con JSON aceptan
 | Herramienta | Qué hace |
 |---|---|
 | `list_agent_tasks(day?, agent?)` | Las tareas delegadas del día (hoy por defecto) que la persona no ha cerrado, en cualquier estado, con su texto, prioridad, estimación, directorio, estado y resultado. Incluye las tareas delegadas de los proyectos que están en la agenda del día. Leer no escribe: un día que no existe da una lista vacía. |
-| `get_task(id)` | Una tarea con su contexto: la nota del día y, si pertenece a un proyecto, su título y su nota; también su tarea padre y sus subtareas. Una tarea no delegada se rechaza. |
+| `get_task(id)` | Una tarea con su contexto: la nota del día y, si pertenece a un proyecto, su título y su nota. Una tarea no delegada se rechaza, y nunca muestra el texto de otras entradas que no estén delegadas. |
 | `claim_task(id)` | Pasa la tarea a `tomada`. Falla si otro ya la tomó. |
 | `complete_task(id, result)` | Guarda el resultado y pasa la tarea a `hecha`. |
 | `flag_for_review(id, reason)` | Pasa la tarea a `requiere revisión`, con el motivo. |
@@ -147,7 +147,8 @@ protas.
 - **Alcance.** El directorio de trabajo limita dónde actúa el agente. Nunca
   es `/` por defecto.
 - **Superficie mínima del MCP.** Solo lee tareas delegadas y escribe estado y
-  resultado. No borra ni crea.
+  resultado. No borra ni crea, tampoco el día de un evento. Una tarea que la
+  persona ya cerró no se puede cambiar.
 - **Trazabilidad.** Cada cambio de estado queda como evento en la tabla
   `events`, que ya alimenta `protas history`: `agent_assigned`,
   `agent_removed`, `agent_claimed`, `agent_done` y `agent_review`, con el

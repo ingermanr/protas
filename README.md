@@ -322,13 +322,14 @@ cinco herramientas:
 | Herramienta | Qué hace |
 |---|---|
 | `list_agent_tasks(day?, agent?)` | las tareas delegadas del día (hoy por defecto) que no has cerrado, incluidas las de los proyectos de la agenda |
-| `get_task(id)` | una tarea con la nota de su día o el título y la nota de su proyecto, y sus subtareas |
+| `get_task(id)` | una tarea con la nota de su día o el título y la nota de su proyecto |
 | `claim_task(id)` | la marca como `tomada`; falla si ya la tomó otro |
 | `complete_task(id, result)` | deja el resultado y la pasa a `hecha sin confirmar` |
 | `flag_for_review(id, reason)` | la pasa a `requiere revisión`, con el motivo |
 
 El servidor solo ve las tareas delegadas y solo escribe su estado y su
-resultado: no crea días, no borra y no toca las notas. Leer no escribe nada:
+resultado: no crea días, no borra y no toca las notas. Una tarea que ya
+cerraste no la puede cambiar. Leer no escribe nada:
 si el día todavía no existe, la lista sale vacía. Tú decides en el agente qué
 se ejecuta, con los permisos que él pida. Cada cambio queda en el historial
 del proyecto (`protas history`).

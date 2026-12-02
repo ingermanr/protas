@@ -207,19 +207,18 @@ class McpTest(unittest.TestCase):
         self.assertEqual(data["day"], {"date": "2026-12-01", "note": "Hoy toca protas"})
         self.assertIsNone(data["project"])
 
-    def test_get_task_of_a_project_carries_its_title_note_and_subtasks(self):
+    def test_get_task_of_a_project_carries_its_title_and_note(self):
         project = self.store.create_project("protas")
         self.store.set_note(project.id, "Paquete de Omarchy")
-        parent = self.store.add_task("Publicar", project.id, agent="claude")
-        self.store.add_task("Subir el PKGBUILD", project.id, parent_id=parent.id)
+        task = self.store.add_task("Publicar", project.id, agent="claude")
 
-        _, data = self.call("get_task", id=parent.id)
+        _, data = self.call("get_task", id=task.id)
 
         self.assertEqual(
             data["project"], {"id": project.id, "title": "protas", "note": "Paquete de Omarchy"}
         )
         self.assertIsNone(data["day"])
-        self.assertEqual(data["subtasks"], [{"text": "Subir el PKGBUILD", "done": False}])
+        self.assertNotIn("subtasks", data)
 
     def test_get_task_refuses_a_task_that_was_not_delegated(self):
         task = self.store.add_task("Privada", self.day.id)
@@ -277,6 +276,82 @@ class McpTest(unittest.TestCase):
         self.assertIsNone(self.store.task(task.id).agent_state)
 
 
+    # --- found by the independent verification ----------------------------
+
+    def day_count(self):
+        return self.store.conn.execute(
+            "SELECT COUNT(*) FROM workspaces WHERE kind = 'day'"
+        ).fetchone()[0]
+
+    def test_a_claim_on_a_project_never_on_the_agenda_creates_no_day(self):
+        project = self.store.create_project("Sin agenda")
+        task = self.store.add_task("Hacer", project.id, agent="claude")
+        self.store.conn.execute("DELETE FROM workspaces WHERE kind = 'day'")
+        self.store.conn.commit()
+
+        self.call("claim_task", id=task.id)
+        self.call("flag_for_review", id=task.id, reason="falta algo")
+        self.store.set_agent(task.id, "codex")
+        self.call("complete_task", id=task.id, result="ok")
+
+        self.assertEqual(self.day_count(), 0)
+        dates = {entry.date for entry in self.store.history(project.id).entries
+                 if entry.kind.startswith("agent_")}
+        self.assertEqual(dates, {today()})
+
+    def test_get_task_never_shows_entries_that_were_not_delegated(self):
+        project = self.store.create_project("protas")
+        parent = self.store.add_task("Secreta", project.id)
+        child = self.store.add_task("Hija", project.id, parent_id=parent.id, agent="claude")
+        self.store.add_task("Nieta privada", project.id, parent_id=child.id)
+
+        (reply,) = self.exchange(
+            request("tools/call", {"name": "get_task", "arguments": {"id": child.id}})
+        )
+
+        text = json.dumps(reply, ensure_ascii=False)
+        self.assertNotIn("Secreta", text)
+        self.assertNotIn("Nieta privada", text)
+        self.assertIn("Hija", text)
+
+    def test_reads_never_write(self):
+        task = self.store.add_task("Algo", self.day.id, agent="claude")
+        project = self.store.create_project("protas")
+        inside = self.store.add_task("Dentro", project.id, agent="claude")
+        before = list(self.store.conn.iterdump())
+
+        self.exchange(
+            request("tools/call", {"name": "list_agent_tasks", "arguments": {}}, id=1),
+            request("tools/call", {"name": "list_agent_tasks",
+                                   "arguments": {"day": "2031-01-01"}}, id=2),
+            request("tools/call", {"name": "get_task", "arguments": {"id": task.id}}, id=3),
+            request("tools/call", {"name": "get_task", "arguments": {"id": inside.id}}, id=4),
+        )
+
+        self.assertEqual(list(self.store.conn.iterdump()), before)
+
+    def test_a_task_the_person_closed_cannot_be_rewritten(self):
+        task = self.store.add_task("Algo", self.day.id, agent="claude")
+        self.store.flag_for_review(task.id, "Falta el token")
+        self.store.set_done(task.id, True)
+
+        self.assertIn("ya la cerró", self.failure("complete_task", id=task.id, result="otra"))
+        self.assertIn("ya la cerró", self.failure("flag_for_review", id=task.id, reason="otra"))
+        self.assertIn("ya la cerró", self.failure("claim_task", id=task.id))
+        stored = self.store.task(task.id)
+        self.assertEqual((stored.agent_state, stored.result), ("review", "Falta el token"))
+
+    def test_a_request_id_must_be_a_string_or_an_integer(self):
+        replies = self.exchange(
+            *[{"jsonrpc": "2.0", "id": bad, "method": "ping"}
+              for bad in ({"a": 1}, [1], True, 1.5, None)],
+            {"jsonrpc": "2.0", "id": "a", "method": "ping"},
+        )
+
+        self.assertEqual([r.get("error", {}).get("code") for r in replies[:5]], [-32600] * 5)
+        self.assertEqual(replies[5], {"jsonrpc": "2.0", "id": "a", "result": {}})
+
+
 class McpCommandTest(unittest.TestCase):
     """``protas mcp`` as an agent starts it: a process on stdio."""
 
@@ -313,6 +388,27 @@ class McpCommandTest(unittest.TestCase):
             self.assertEqual(
                 json.loads(replies[2]["result"]["content"][0]["text"])["state"], "claimed"
             )
+
+    def test_invalid_utf8_gets_an_error_and_the_session_continues(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data = (
+                b'{"jsonrpc":"2.0","id":1,"method":"ping"}\n'
+                b"\xff\xfe\n"
+                b'{"jsonrpc":"2.0","id":2,"method":"ping"}\n'
+            )
+            proc = subprocess.run(
+                [sys.executable, "-m", "protas", "--db", str(Path(tmp) / "p.db"), "mcp"],
+                input=data,
+                capture_output=True,
+                env=child_env(PYTHONPATH=str(REPO_ROOT)),
+                cwd=tmp,
+                timeout=30,
+            )
+
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            replies = [json.loads(line) for line in proc.stdout.decode().splitlines()]
+            self.assertEqual([r["id"] for r in replies], [1, None, 2])
+            self.assertEqual(replies[1]["error"]["code"], -32700)
 
 
 if __name__ == "__main__":

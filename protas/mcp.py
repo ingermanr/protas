@@ -66,7 +66,7 @@ TOOLS = [
         "name": "get_task",
         "description": (
             "One delegated task with its context: the note of its day, or the "
-            "title and note of its project, its parent and its subtasks."
+            "title and note of its project."
         ),
         "inputSchema": {"type": "object", "properties": {"id": _ID}, "required": ["id"]},
     },
@@ -151,6 +151,8 @@ class Server:
             return _error(None, INVALID_REQUEST, "Invalid Request")
         request_id = message.get("id")
         method = message.get("method")
+        if "id" in message and not _valid_id(request_id):
+            return _error(None, INVALID_REQUEST, "Invalid Request: id must be a string or an integer")
         if message.get("jsonrpc") != "2.0" or not isinstance(method, str):
             return _error(request_id, INVALID_REQUEST, "Invalid Request")
         if "id" not in message:
@@ -248,10 +250,6 @@ class Server:
             if task.is_mention
             else (workspace if workspace is not None and workspace.is_project else None)
         )
-        parent = self.store.task(task.parent_id) if task.parent_id else None
-        node = next(
-            (n for n in _walk(self.store.tasks_of(task.workspace_id)) if n.id == task.id), task
-        )
         data = self._summary(task, None)
         data.update(
             {
@@ -265,26 +263,21 @@ class Server:
                     if project is not None
                     else None
                 ),
-                "parent": parent.text if parent is not None else None,
-                "subtasks": [
-                    {"text": self.store.title_of(child), "done": self.store.is_done(child)}
-                    for child in node.children
-                ],
             }
         )
         return data
 
     def claim_task(self, arguments: dict) -> dict:
-        task = self._delegated(arguments)
+        task = self._open(arguments)
         return self._summary(self.store.claim_task(task.id), None)
 
     def complete_task(self, arguments: dict) -> dict:
-        task = self._delegated(arguments)
+        task = self._open(arguments)
         result = _text(arguments, "result")
         return self._summary(self.store.complete_task(task.id, result), None)
 
     def flag_for_review(self, arguments: dict) -> dict:
-        task = self._delegated(arguments)
+        task = self._open(arguments)
         reason = _text(arguments, "reason")
         return self._summary(self.store.flag_for_review(task.id, reason), None)
 
@@ -300,6 +293,13 @@ class Server:
             raise ToolError(f"la tarea {task_id} no existe")
         if not task.agent:
             raise ToolError(f"la tarea {task_id} no está delegada a un agente")
+        return task
+
+    def _open(self, arguments: dict) -> Task:
+        """A delegated task an agent may still change: the person has not closed it."""
+        task = self._delegated(arguments)
+        if self.store.is_done(task):
+            raise ToolError(f"la persona ya la cerró: la tarea {task.id} no se puede cambiar")
         return task
 
     def _summary(self, task: Task, project: Optional[str]) -> dict:
@@ -320,6 +320,10 @@ def _walk(tasks: list[Task]):
     for task in tasks:
         yield task
         yield from _walk(task.children)
+
+
+def _valid_id(value) -> bool:
+    return isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool))
 
 
 def _text(arguments: dict, key: str) -> str:
