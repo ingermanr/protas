@@ -1,6 +1,7 @@
 # Tareas para agentes de IA
 
-> **Fase 1 implementada (modelo y CLI); las fases 2 y 4 están pendientes.**
+> **Fases 1 (modelo y CLI) y 2 (servidor MCP) implementadas; la fase 4 está
+> pendiente.**
 > Las definiciones que estaban abiertas se cerraron el 2026-12-01 y están en
 > [Decisiones](#decisiones).
 
@@ -101,18 +102,22 @@ resultado.
 Un comando nuevo que habla MCP por stdio. El protocolo es JSON-RPC, así que
 se implementa a mano en Python, sin el SDK, para no añadir dependencias.
 
-Se registra una vez en cada agente, por ejemplo en Claude Code:
+Se registra una vez en cada agente:
 
 ```
-claude mcp add protas -- protas mcp
+claude mcp add protas -- protas mcp   # Claude Code
+codex mcp add protas -- protas mcp    # Codex
 ```
 
-### Herramientas (borrador)
+Los que se configuran con JSON aceptan
+`{ "mcpServers": { "protas": { "command": "protas", "args": ["mcp"] } } }`.
+
+### Herramientas
 
 | Herramienta | Qué hace |
 |---|---|
-| `list_agent_tasks(day?, agent?)` | Las tareas delegadas y pendientes del día (hoy por defecto), con su texto, prioridad, estimación, directorio y estado. |
-| `get_task(id)` | Una tarea con su contexto: la nota del día y, si pertenece a un proyecto, su título y su nota. |
+| `list_agent_tasks(day?, agent?)` | Las tareas delegadas del día (hoy por defecto) que la persona no ha cerrado, en cualquier estado, con su texto, prioridad, estimación, directorio, estado y resultado. Incluye las tareas delegadas de los proyectos que están en la agenda del día. Leer no escribe: un día que no existe da una lista vacía. |
+| `get_task(id)` | Una tarea con su contexto: la nota del día y, si pertenece a un proyecto, su título y su nota; también su tarea padre y sus subtareas. Una tarea no delegada se rechaza. |
 | `claim_task(id)` | Pasa la tarea a `tomada`. Falla si otro ya la tomó. |
 | `complete_task(id, result)` | Guarda el resultado y pasa la tarea a `hecha`. |
 | `flag_for_review(id, reason)` | Pasa la tarea a `requiere revisión`, con el motivo. |
@@ -144,15 +149,18 @@ protas.
 - **Superficie mínima del MCP.** Solo lee tareas delegadas y escribe estado y
   resultado. No borra ni crea.
 - **Trazabilidad.** Cada cambio de estado queda como evento en la tabla
-  `events`, que ya alimenta `protas history`.
+  `events`, que ya alimenta `protas history`: `agent_assigned`,
+  `agent_removed`, `agent_claimed`, `agent_done` y `agent_review`, con el
+  agente y la tarea. Esos eventos no cuentan como actividad de la persona
+  en las estadísticas.
 
 ## Fases
 
 1. **Modelo y CLI (hecha).** Columnas `agent`, estado, resultado y directorio
    (migración v6), las opciones `--agent` en `add`, `set` y `list`, y la
    marca en la TUI. Ya es útil sola con `protas list --agent --json`.
-2. **Servidor MCP.** `protas mcp` con las herramientas de arriba, más la
-   documentación para registrarlo en los agentes más comunes.
+2. **Servidor MCP (hecha).** `protas mcp` con las herramientas de arriba,
+   más la documentación para registrarlo en los agentes más comunes.
 3. **Pospuesta: abrir el agente desde la TUI.** Una acción **manual** sobre la
    tarea seleccionada que abre una terminal con el agente en su directorio y
    la tarea como primer mensaje. Siempre una tarea a la vez y siempre por

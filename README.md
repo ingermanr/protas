@@ -229,6 +229,7 @@ protas export --format obsidian --out ~/Boveda/protas   # notas para Obsidian
 protas version                 # versión de protas y de su esquema
 protas doctor                  # revisa la base sin cambiarla
 protas omarchy install         # instala o actualiza el panel de Omarchy
+protas mcp                     # servidor MCP para agentes de IA (lo arranca el agente)
 ```
 
 Las fechas se escriben como `AAAA-MM-DD`. Cualquier otra cosa se rechaza
@@ -297,9 +298,42 @@ el editor del agente, que sugiere los agentes que ya usaste.
   su directorio y su resultado; si estaba `tomada`, vuelve a quedar
   pendiente para que otro agente la pueda tomar.
 
-Por ahora `protas list --agent --json` es la forma de pasarle las tareas a
-un agente. El servidor MCP que les permite tomarlas y dejar su resultado es
-la siguiente fase: [docs/agentes.md](docs/agentes.md).
+#### El servidor MCP: `protas mcp`
+
+Un agente lee y reporta sus tareas a través de MCP, el protocolo que hablan
+los agentes de IA. `protas mcp` no se ejecuta a mano: lo arranca el agente.
+Se registra una vez en cada uno:
+
+```bash
+claude mcp add protas -- protas mcp   # Claude Code
+codex mcp add protas -- protas mcp    # Codex
+```
+
+Los agentes que se configuran con un archivo JSON (Gemini CLI, Claude
+Desktop y otros) aceptan esta entrada en `mcpServers`:
+
+```json
+{ "mcpServers": { "protas": { "command": "protas", "args": ["mcp"] } } }
+```
+
+Después basta con pedirle al agente "revisa mis tareas de protas". Tiene
+cinco herramientas:
+
+| Herramienta | Qué hace |
+|---|---|
+| `list_agent_tasks(day?, agent?)` | las tareas delegadas del día (hoy por defecto) que no has cerrado, incluidas las de los proyectos de la agenda |
+| `get_task(id)` | una tarea con la nota de su día o el título y la nota de su proyecto, y sus subtareas |
+| `claim_task(id)` | la marca como `tomada`; falla si ya la tomó otro |
+| `complete_task(id, result)` | deja el resultado y la pasa a `hecha sin confirmar` |
+| `flag_for_review(id, reason)` | la pasa a `requiere revisión`, con el motivo |
+
+El servidor solo ve las tareas delegadas y solo escribe su estado y su
+resultado: no crea días, no borra y no toca las notas. Leer no escribe nada:
+si el día todavía no existe, la lista sale vacía. Tú decides en el agente qué
+se ejecuta, con los permisos que él pida. Cada cambio queda en el historial
+del proyecto (`protas history`).
+
+El diseño completo está en [docs/agentes.md](docs/agentes.md).
 
 ### Tareas recurrentes
 
@@ -378,6 +412,11 @@ Migrar la base de datos
 
 del 2026-11-09 al 2026-11-10 (2 dia(s) con actividad)
 ```
+
+Las tareas delegadas a un agente también dejan su rastro: `delegada a
+claude "…"`, `claude tomó "…"`, `claude terminó "…", falta confirmar` o
+`claude pide revisión de "…"`. Lo que hace un agente no cuenta como
+actividad tuya en las estadísticas.
 
 En la TUI, la tecla `h` muestra la historia del proyecto abierto.
 
@@ -624,9 +663,9 @@ del widget. Su código está en
 
 - Publicar protas en el repositorio de paquetes de Omarchy
   (`omarchy pkg add protas`).
-- Delegar tareas a agentes de IA (Claude Code, Codex…) a través de un
-  servidor MCP. La fase 1 (modelo y CLI) está hecha; sigue el servidor MCP:
-  [docs/agentes.md](docs/agentes.md).
+- Delegar tareas a agentes de IA (Claude Code, Codex…): el modelo, el CLI y
+  el servidor MCP están hechos; falta el contador en el panel de Omarchy
+  ([docs/agentes.md](docs/agentes.md)).
 
 ## Licencia
 
