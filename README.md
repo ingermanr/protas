@@ -271,7 +271,8 @@ El arrastre copia la prioridad y la estimación junto con el texto, y
 ### Tareas para agentes de IA
 
 Una entrada se puede delegar a un agente de IA (Claude Code, Codex,
-OpenCode…). El nombre del agente es texto libre:
+OpenCode…). El nombre del agente es texto libre, sin `:`. Se delegan
+tareas, no proyectos enteros: para un proyecto, delega sus tareas.
 
 ```bash
 protas add "Revisar los PR abiertos de protas" --agent claude
@@ -289,11 +290,12 @@ La lista marca la entrada con `@claude` y, cuando avanza, con su estado:
 el editor del agente, que sugiere los agentes que ya usaste.
 
 - **Directorio**: el de la tarea y, si no tiene, el del proyecto que la
-  contiene. Se guarda absoluto, tiene que existir, y la raíz del sistema
+  contiene (o, para un proyecto dentro de otro, el del que lo contiene). Se guarda absoluto, tiene que existir, y la raíz del sistema
   (`/`) se rechaza. Sin directorio, el agente trabaja donde lo abriste.
 - **Confirmación**: lo que un agente termina queda como `hecha sin
   confirmar`, con su resultado, y no cuenta como completado hasta que tú lo
-  marcas.
+  marcas. Lo que el agente dejó (hecha o en revisión) no se reescribe: para
+  que vuelva a trabajarla, delégala otra vez.
 - **Arrastre**: una tarea delegada pasa al día siguiente con su agente,
   su directorio y su resultado; si estaba `tomada`, vuelve a quedar
   pendiente para que otro agente la pueda tomar.
