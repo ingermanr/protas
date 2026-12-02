@@ -343,5 +343,104 @@ class CliDelegationTest(unittest.TestCase):
         self.assertEqual(self.entries()[0]["dir"], str(self.work.resolve()))
 
 
+
+class DelegationHistoryTest(unittest.TestCase):
+    """Every change of a delegation is a line of the story."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.db = str(self.root / "protas.db")
+        self.store = Store(path=self.db)
+        self.addCleanup(self.store.close)
+        self.day = self.store.ensure_day("2026-12-01")
+        self.project = self.store.create_project("protas")
+
+    def story(self):
+        return [
+            (entry.kind, entry.text)
+            for entry in self.store.history(self.project.id).entries
+            if entry.kind.startswith("agent_")
+        ]
+
+    def test_each_state_change_of_a_project_task_is_recorded(self):
+        task = self.store.add_task("Revisar los PR", self.project.id, agent="claude")
+        self.store.claim_task(task.id)
+        self.store.flag_for_review(task.id, "Falta el token")
+        self.store.set_agent(task.id, "codex")
+        self.store.claim_task(task.id)
+        self.store.complete_task(task.id, "Listo")
+        self.store.set_agent(task.id, "")
+
+        # Events of the same second are ordered by kind in the history, so
+        # only what was recorded is compared here.
+        self.assertCountEqual(
+            self.story(),
+            [
+                ("agent_assigned", "claude: Revisar los PR"),
+                ("agent_claimed", "claude: Revisar los PR"),
+                ("agent_review", "claude: Revisar los PR"),
+                ("agent_assigned", "codex: Revisar los PR"),
+                ("agent_claimed", "codex: Revisar los PR"),
+                ("agent_done", "codex: Revisar los PR"),
+                ("agent_removed", "codex: Revisar los PR"),
+            ],
+        )
+
+    def test_setting_the_same_agent_again_or_clearing_none_records_nothing(self):
+        task = self.store.add_task("Revisar los PR", self.project.id, agent="claude")
+        self.store.set_agent(task.id, "claude")
+        other = self.store.add_task("Otra", self.project.id)
+        self.store.set_agent(other.id, "")
+
+        self.assertEqual(self.story(), [("agent_assigned", "claude: Revisar los PR")])
+
+    def test_a_mention_records_on_its_project(self):
+        mention = self.store.add_mention(self.project.id, self.day.id)
+
+        self.store.set_agent(mention.id, "claude")
+
+        self.assertEqual(self.story(), [("agent_assigned", "claude: protas")])
+
+    def test_the_history_command_tells_who_did_what(self):
+        task = self.store.add_task("Revisar los PR", self.project.id, agent="claude")
+        self.store.claim_task(task.id)
+        self.store.complete_task(task.id, "Listo")
+        self.store.close()
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = cli.main(["--db", self.db, "history", str(self.project.id)])
+
+        self.assertEqual(code, 0)
+        self.assertIn('delegada a claude "Revisar los PR"', out.getvalue())
+        self.assertIn('claude tomó "Revisar los PR"', out.getvalue())
+        self.assertIn('claude terminó "Revisar los PR", falta confirmar', out.getvalue())
+
+    def test_the_words_of_every_agent_event(self):
+        from protas.models import HistoryEntry, describe_event
+
+        def said(kind):
+            return describe_event(HistoryEntry("2026-12-01", kind, "claude: Algo", ""))
+
+        self.assertEqual(said("agent_assigned"), 'delegada a claude "Algo"')
+        self.assertEqual(said("agent_removed"), 'quitada a claude "Algo"')
+        self.assertEqual(said("agent_claimed"), 'claude tomó "Algo"')
+        self.assertEqual(said("agent_done"), 'claude terminó "Algo", falta confirmar')
+        self.assertEqual(said("agent_review"), 'claude pide revisión de "Algo"')
+
+    def test_agent_events_do_not_make_a_day_active_in_the_stats(self):
+        task = self.store.add_task("Revisar", self.day.id, agent="claude")
+        before = self.store.stats(days=3)
+        self.store.claim_task(task.id)
+        self.store.complete_task(task.id, "Listo")
+
+        after = self.store.stats(days=3)
+
+        self.assertEqual(after.streak, before.streak)
+        self.assertEqual(after.active_days, before.active_days)
+
+
 if __name__ == "__main__":
     unittest.main()

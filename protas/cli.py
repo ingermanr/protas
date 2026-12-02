@@ -176,6 +176,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("version", help="print the version of protas and of its schema (a card with the logo in a terminal)")
     sub.add_parser("doctor", help="check the database without changing it")
+    sub.add_parser(
+        "mcp",
+        help="serve the tasks delegated to AI agents over MCP (stdio), for an agent to start",
+    )
 
     omarchy = sub.add_parser("omarchy", help="manage the Omarchy bar panel")
     omarchy_sub = omarchy.add_subparsers(dest="omarchy_command", required=True)
@@ -891,6 +895,26 @@ def cmd_search(store: Store, args) -> int:
     return 0 if hits else 1
 
 
+def cmd_mcp(store: Store, args) -> int:
+    """Answer an agent on stdin/stdout until it closes the session.
+
+    stdout carries only protocol messages; anything else goes to stderr.
+    """
+    from .mcp import serve
+
+    # A line that is not UTF-8 becomes a parse error, not the end of the
+    # session.
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        serve(store, sys.stdin, sys.stdout)
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
 COMMANDS = {
     "show": cmd_show,
     "list": cmd_list,
@@ -910,6 +934,7 @@ COMMANDS = {
     "export": cmd_export,
     "recur": cmd_recur,
     "search": cmd_search,
+    "mcp": cmd_mcp,
 }
 
 

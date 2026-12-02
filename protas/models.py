@@ -288,7 +288,20 @@ def describe_event(entry: HistoryEntry) -> str:
         return "proyecto reabierto"
     if entry.kind == "mentioned":
         return entry.text
+    if entry.kind in _AGENT_EVENTS:
+        # Stored as "agent: entry", so the story says who did it.
+        agent, _, text = entry.text.partition(": ")
+        return _AGENT_EVENTS[entry.kind].format(agent=agent, text=text)
     return entry.kind
+
+
+_AGENT_EVENTS = {
+    "agent_assigned": 'delegada a {agent} "{text}"',
+    "agent_removed": 'quitada a {agent} "{text}"',
+    "agent_claimed": '{agent} tomó "{text}"',
+    "agent_done": '{agent} terminó "{text}", falta confirmar',
+    "agent_review": '{agent} pide revisión de "{text}"',
+}
 
 
 @dataclass
