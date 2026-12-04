@@ -271,7 +271,9 @@ El arrastre copia la prioridad y la estimación junto con el texto, y
 ### Tareas para agentes de IA
 
 Una entrada se puede delegar a un agente de IA (Claude Code, Codex,
-OpenCode…). El nombre del agente es texto libre, sin `:`. Se delegan
+OpenCode…). El nombre del agente es una sola palabra, como `claude` o
+`codex`: sin espacios, sin `:` y de hasta 40 caracteres. Lo que el agente
+tiene que hacer va en el texto de la entrada. Se delegan
 tareas, no proyectos enteros: para un proyecto, delega sus tareas.
 
 ```bash

@@ -30,12 +30,12 @@ class StoreDelegationTest(unittest.TestCase):
         self.assertEqual(task.agent_state, "pending")
         self.assertIsNone(task.result)
 
-    def test_the_agent_is_free_text_and_trimmed(self):
+    def test_the_agent_is_a_free_word_and_trimmed(self):
         task = self.store.add_task("Algo", self.day.id)
 
-        task = self.store.set_agent(task.id, "  mi agente local  ")
+        task = self.store.set_agent(task.id, "  mi-agente-local  ")
 
-        self.assertEqual(task.agent, "mi agente local")
+        self.assertEqual(task.agent, "mi-agente-local")
         self.assertEqual(task.agent_state, "pending")
 
     def test_an_empty_agent_clears_the_delegation_and_keeps_the_result(self):
@@ -469,11 +469,31 @@ class FollowUpTest(unittest.TestCase):
         task = self.store.add_task("Algo", self.day.id)
 
         with self.assertRaisesRegex(ValueError, "no puede llevar"):
-            self.store.set_agent(task.id, "mi: agente")
+            self.store.set_agent(task.id, "mi:agente")
         with self.assertRaisesRegex(ValueError, "no puede llevar"):
             self.store.add_task("Otra", self.day.id, agent="a:b")
 
         self.assertIsNone(self.store.task(task.id).agent)
+
+    def test_an_agent_name_is_one_short_word(self):
+        task = self.store.add_task("Algo", self.day.id)
+
+        with self.assertRaisesRegex(ValueError, "una sola palabra"):
+            self.store.set_agent(task.id, "revisa los PR abiertos")
+        with self.assertRaisesRegex(ValueError, "una sola palabra"):
+            self.store.add_task("Otra", self.day.id, agent="claude\tcode")
+        with self.assertRaisesRegex(ValueError, "40 caracteres"):
+            self.store.set_agent(task.id, "a" * 41)
+        self.assertIsNone(self.store.task(task.id).agent)
+
+        self.assertEqual(self.store.set_agent(task.id, "  claude-code  ").agent, "claude-code")
+        self.assertEqual(self.store.set_agent(task.id, "a" * 40).agent, "a" * 40)
+
+    def test_add_refuses_an_instruction_as_agent(self):
+        code, _, err = self.run_cli("add", "Algo", "--agent", "revisa los PR")
+        self.assertEqual(code, 1)
+        self.assertIn("una sola palabra", err)
+        self.assertEqual(self.store.tasks_of(self.day.id), [])
 
     def test_set_refuses_a_bad_agent_before_writing_anything(self):
         task = self.store.add_task("Algo", self.day.id)

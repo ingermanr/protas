@@ -74,11 +74,24 @@ def _check_estimate(value: int | None) -> int | None:
     raise ValueError("una estimación tiene que ser un número de minutos mayor que cero")
 
 
+AGENT_MAX = 40
+
+
 def _check_agent(value: str | None) -> str | None:
-    """The stored form of an agent: free text, trimmed; empty means none."""
+    """The stored form of an agent: one short word, trimmed; empty means none."""
     if value is None:
         return None
     value = value.strip()
+    if any(ch.isspace() for ch in value):
+        # A sentence here is an instruction typed in the wrong place.
+        raise ValueError(
+            "el nombre del agente es una sola palabra, como claude; "
+            f"lo que tiene que hacer va en el texto de la entrada ({value})"
+        )
+    if len(value) > AGENT_MAX:
+        raise ValueError(
+            f"el nombre del agente tiene como máximo {AGENT_MAX} caracteres ({value})"
+        )
     if ":" in value:
         # The history stores "agent: entry"; a colon would split it wrong.
         raise ValueError(f"el nombre del agente no puede llevar ':' ({value})")

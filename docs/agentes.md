@@ -40,8 +40,8 @@ hace con sus propios permisos, y el resultado vuelve a protas.
 
 Una tarea puede tener, además de lo que ya tiene:
 
-- **Destinatario (`agent`)**: un texto libre, como `claude`, `codex` o
-  `cualquiera`, sin `:` (el historial guarda `agente: tarea`). Se delegan
+- **Destinatario (`agent`)**: una sola palabra libre, como `claude`, `codex` o
+  `cualquiera`: sin espacios, sin `:` y de hasta 40 caracteres (el historial guarda `agente: tarea`). Se delegan
   tareas; una mención de proyecto no se delega. No es una lista cerrada de proveedores. Para evitar errores
   de tipeo, la TUI sugiere los agentes que ya se usaron.
 - **Estado de delegación**:
@@ -181,7 +181,8 @@ protas.
 
 Cerradas el 2026-12-01:
 
-1. **`agent` es texto libre**, sin lista configurable. La TUI sugiere los
+1. **`agent` es una palabra libre** (sin espacios, hasta 40 caracteres), sin
+   lista configurable. La TUI sugiere los
    agentes ya usados.
 2. **El directorio es por tarea y hereda del proyecto.** Sin ninguno de los
    dos, la tarea queda sin directorio; nunca `/`.

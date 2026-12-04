@@ -826,9 +826,11 @@ def _run(stdscr, store: Store, date_str: str | None, project_id: int | None) -> 
             if rows:
                 task, _ = rows[selection]
                 used = ", ".join(store.agents_used())
-                hint = f"usados: {used}; " if used else ""
+                hint = f"; usados: {used}" if used else ""
                 editor = Editor(
-                    f"Agente ({hint}vacio quita): ", "agent", target_id=task.id
+                    f"Agente, solo el nombre (como claude{hint}; vacio quita): ",
+                    "agent",
+                    target_id=task.id,
                 )
                 editor.buffer = task.agent or ""
             else:
