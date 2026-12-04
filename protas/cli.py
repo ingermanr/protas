@@ -74,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="30m|1h|1h30",
         help="how long the task is expected to take",
     )
-    add.add_argument("--agent", default=None, metavar="NAME", help="delegate the task to an AI agent")
+    add.add_argument("--agent", default=None, metavar="NAME", help="delegate the task to an AI agent (one word, like claude)")
     add.add_argument("--dir", default=None, metavar="PATH", help="where the agent works on the task")
 
     details = sub.add_parser(
